@@ -43,6 +43,10 @@ import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Timer
+import kotlinx.coroutines.delay
 import androidx.compose.ui.input.pointer.pointerInput
 import com.freetime.app.veri.GunlukNot
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -80,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import com.freetime.app.veri.UygulamaKullanimIstatistigi
 import com.freetime.app.veri.EngelKurali
 import com.freetime.app.veri.OzelMesaj
+import com.freetime.app.veri.OdakOturumu
 import com.freetime.app.veri.UygulamaDurumu
 import com.freetime.app.veri.SaatlikKullanimNoktasi
 import com.freetime.app.veri.KuralDegerlendirici
@@ -145,7 +150,9 @@ fun AnaEkran(
     onToggleShorts: (Boolean) -> Unit,
     onToggleReels: (Boolean) -> Unit,
     onToggleExplore: (Boolean) -> Unit,
-    onAddCustomMessage: (OzelMesaj) -> Unit
+    onAddCustomMessage: (OzelMesaj) -> Unit,
+    onStartFocusSession: (Int) -> Unit = {},
+    onStopFocusSession: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val today = remember(refreshTick) { LocalDate.now() }
@@ -311,7 +318,10 @@ fun AnaEkran(
                         .align(Alignment.CenterEnd)
                         .size(38.dp)
                 ) {
-                    CanliNokta(color = Zumrut, size = 7.dp)
+                    CanliNokta(
+                        color = if (permissionStatus.allCoreGranted) Zumrut else UyariKehribar,
+                        size = 7.dp
+                    )
                 }
             }
         }
@@ -355,6 +365,48 @@ fun AnaEkran(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MetinIkincil
                 )
+
+                if (selection is DateRangeSelection.SingleDay && (selection as DateRangeSelection.SingleDay).date == today) {
+                    val goalMinutes = state.userGoals.dailyScreenGoalMinutes.coerceAtLeast(15)
+                    val usedMinutes = (report.totalMillis / 60_000f)
+                    val goalFraction = (usedMinutes / goalMinutes.toFloat()).coerceIn(0f, 1f)
+                    val goalPct = ((usedMinutes / goalMinutes.toFloat()) * 100f).roundToInt()
+                    val goalColor = kullanimCubuguRengi(goalFraction)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Günlük hedef (${KullanimIstatistikYardimcisi.formatDuration(goalMinutes * 60_000L)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MetinSoluk
+                        )
+                        Text(
+                            text = "%$goalPct",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = goalColor
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(YuzeyKartiYukseltilmis)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(goalFraction.coerceAtLeast(if (report.totalMillis > 0L) 0.02f else 0f))
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(goalColor)
+                        )
+                    }
+                }
 
                 AnimatedVisibility(visible = showHourlyGraph) {
                     CamKart(
@@ -439,6 +491,17 @@ fun AnaEkran(
                     Text("Belirle", style = MaterialTheme.typography.labelLarge, color = Zumrut)
                 }
             }
+        }
+
+        // Hizli Odak (Timed Focus Session Card)
+        item {
+            HizliOdakKarti(
+                focusSession = state.focusSession,
+                trackedAppCount = state.rules.count { it.targetType == KuralHedefTuru.APP && it.enabled },
+                onStart = onStartFocusSession,
+                onStop = onStopFocusSession
+            )
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         // Per-Hour App Breakdown (shown cleanly when user taps a dot on the Hourly Graph)
@@ -1162,7 +1225,9 @@ private fun AppControlBottomSheet(
     onToggleShorts: (Boolean) -> Unit,
     onToggleReels: (Boolean) -> Unit,
     onToggleExplore: (Boolean) -> Unit,
-    onAddCustomMessage: (OzelMesaj) -> Unit
+    onAddCustomMessage: (OzelMesaj) -> Unit,
+    onStartFocusSession: (Int) -> Unit = {},
+    onStopFocusSession: () -> Unit = {}
 ) {
     val existingRule = remember(state.rules, app.packageName) {
         state.rules.find { it.targetType == KuralHedefTuru.APP && it.targetValue == app.packageName }
@@ -1501,4 +1566,165 @@ private fun missingPermissionLabel(status: IzinDurumu): String = when {
     !status.notificationListenerEnabled -> "Gizli sekme için bildirim erişimi gerekli"
     !status.usageStatsGranted -> "Süre takibi için kullanım erişimi gerekli"
     else -> "Engel ekranı için üstte gösterme izni gerekli"
+}
+
+@Composable
+private fun HizliOdakKarti(
+    focusSession: OdakOturumu,
+    trackedAppCount: Int,
+    onStart: (Int) -> Unit,
+    onStop: () -> Unit
+) {
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    val isActive = focusSession.active && focusSession.endsAtMillis > nowMs
+
+    LaunchedEffect(focusSession.active, focusSession.endsAtMillis) {
+        if (focusSession.active) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                if (nowMs >= focusSession.endsAtMillis) {
+                    onStop()
+                    break
+                }
+                delay(1_000L)
+            }
+        }
+    }
+
+    CamKart(
+        highlighted = isActive,
+        cornerRadius = 18.dp,
+        contentPadding = 16.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (isActive) {
+            val remainingMs = (focusSession.endsAtMillis - nowMs).coerceAtLeast(0L)
+            val totalMs = (focusSession.endsAtMillis - focusSession.startedAtMillis).coerceAtLeast(1L)
+            val progress = (1f - (remainingMs.toFloat() / totalMs.toFloat())).coerceIn(0f, 1f)
+            val remMin = (remainingMs / 60_000L).toInt()
+            val remSec = ((remainingMs % 60_000L) / 1_000L).toInt()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IkonRozeti(
+                        icon = Icons.Outlined.Timer,
+                        tint = Zumrut,
+                        background = ZumrutKapsayici,
+                        size = 40.dp
+                    )
+                    Column {
+                        Text(
+                            text = focusSession.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MetinAna
+                        )
+                        Text(
+                            text = "%02d:%02d kaldı".format(remMin, remSec),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Zumrut
+                        )
+                    }
+                }
+                IkincilButon(
+                    text = "Bitir",
+                    icon = Icons.Outlined.Stop,
+                    accent = false,
+                    height = 36.dp,
+                    onClick = onStop
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(YuzeyKartiYukseltilmis)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceAtLeast(0.02f))
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Zumrut)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IkonRozeti(
+                        icon = Icons.Outlined.Timer,
+                        tint = Zumrut,
+                        background = ZumrutKapsayici,
+                        size = 36.dp
+                    )
+                    Column {
+                        Text(
+                            text = "Hızlı Odak",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = 15.sp,
+                            color = MetinAna
+                        )
+                        Text(
+                            text = if (trackedAppCount > 0) {
+                                "$trackedAppCount kurallı uygulamayı anında kilitle"
+                            } else {
+                                "Seçili kurallı uygulamaları süreli kilitle"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp,
+                            color = MetinIkincil
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(25, 45, 60).forEach { mins ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(YuzeyKartiYukseltilmis)
+                            .clickable { onStart(mins) }
+                            .padding(vertical = 9.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PlayArrow,
+                            contentDescription = null,
+                            tint = Zumrut,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "$mins dk",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MetinAna
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

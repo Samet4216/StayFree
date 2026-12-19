@@ -18,8 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -83,8 +85,10 @@ fun KurallarEkrani(
 ) {
     var activeSegment by remember { mutableIntStateOf(0) } // 0=Modlar, 1=Siteler, 2=Gruplar
     var showAddModeDialog by remember { mutableStateOf(false) }
+    var editingMode by remember { mutableStateOf<OzelMod?>(null) }
     var showAddWebDialog by remember { mutableStateOf(false) }
     var showAddGroupDialog by remember { mutableStateOf(false) }
+    var editingGroup by remember { mutableStateOf<UygulamaGrubu?>(null) }
 
     val webRules = state.rules.filter { it.targetType == KuralHedefTuru.WEBSITE || it.targetType == KuralHedefTuru.KEYWORD }
     val appRules = state.rules.filter { it.targetType == KuralHedefTuru.APP }
@@ -184,23 +188,33 @@ fun KurallarEkrani(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable { editingMode = mode }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(mode.name, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
+                                val hasApps = mode.packageNames.isNotEmpty()
                                 val sub = buildString {
-                                    if (mode.packageNames.isNotEmpty()) append("${mode.packageNames.size} uygulama")
-                                    else append(mode.description.ifBlank { "Uygulama seçilmedi" })
+                                    if (hasApps) append("${mode.packageNames.size} uygulama seçili")
+                                    else append("Uygulama seçmek için dokun")
                                     if (mode.scheduleEnabled) {
                                         append(" • ${KuralDegerlendirici.formatMinute(mode.scheduleStartMinute)}-${KuralDegerlendirici.formatMinute(mode.scheduleEndMinute)}")
                                     }
                                 }
-                                Text(sub, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontSize = 12.sp,
+                                    color = if (hasApps) MetinIkincil else OrmanVurgu
+                                )
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 YesilAnahtar(checked = mode.active, onCheckedChange = { onToggleMode(mode.id, it) })
+                                IconButton(onClick = { editingMode = mode }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = "Düzenle", tint = MetinIkincil, modifier = Modifier.size(18.dp))
+                                }
                                 IconButton(onClick = { onDeleteMode(mode.id) }) {
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "Sil", tint = MetinSoluk, modifier = Modifier.size(18.dp))
                                 }
@@ -324,6 +338,7 @@ fun KurallarEkrani(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clickable { editingGroup = group }
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -339,6 +354,9 @@ fun KurallarEkrani(
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     YesilAnahtar(checked = group.enabled, onCheckedChange = { onToggleGroup(group.id, it) })
+                                    IconButton(onClick = { editingGroup = group }) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Düzenle", tint = MetinIkincil, modifier = Modifier.size(18.dp))
+                                    }
                                     IconButton(onClick = { onDeleteGroup(group.id) }) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Sil", tint = MetinSoluk, modifier = Modifier.size(18.dp))
                                     }
@@ -354,13 +372,18 @@ fun KurallarEkrani(
         }
     }
 
-    if (showAddModeDialog) {
+    if (showAddModeDialog || editingMode != null) {
         AddCustomModeDialog(
+            existing = editingMode,
             installedApps = installedApps,
-            onDismiss = { showAddModeDialog = false },
+            onDismiss = {
+                showAddModeDialog = false
+                editingMode = null
+            },
             onSave = {
                 onAddMode(it)
                 showAddModeDialog = false
+                editingMode = null
             }
         )
     }
@@ -375,13 +398,18 @@ fun KurallarEkrani(
         )
     }
 
-    if (showAddGroupDialog) {
+    if (showAddGroupDialog || editingGroup != null) {
         AddAppGroupDialog(
+            existing = editingGroup,
             installedApps = installedApps,
-            onDismiss = { showAddGroupDialog = false },
+            onDismiss = {
+                showAddGroupDialog = false
+                editingGroup = null
+            },
             onSave = {
                 onAddGroup(it)
                 showAddGroupDialog = false
+                editingGroup = null
             }
         )
     }
@@ -389,18 +417,30 @@ fun KurallarEkrani(
 
 @Composable
 private fun AddCustomModeDialog(
+    existing: OzelMod?,
     installedApps: List<YukluUygulamaBilgisi>,
     onDismiss: () -> Unit,
     onSave: (OzelMod) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    val selectedPackages = remember { mutableStateListOf<String>() }
+    var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+    var searchQuery by remember { mutableStateOf("") }
+    var scheduleEnabled by remember(existing?.id) { mutableStateOf(existing?.scheduleEnabled ?: false) }
+    val selectedPackages = remember(existing?.id) {
+        mutableStateListOf<String>().apply {
+            if (existing != null) addAll(existing.packageNames)
+        }
+    }
+    val filteredApps = remember(installedApps, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) installedApps
+        else installedApps.filter { it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = YuzeyKarti,
         shape = RoundedCornerShape(22.dp),
-        title = { Text("Yeni Mod Oluştur", color = MetinAna) },
+        title = { Text(if (existing == null) "Yeni Mod Oluştur" else "Modu Düzenle", color = MetinAna) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -411,9 +451,30 @@ private fun AddCustomModeDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Engellenecek uygulamalar:", style = MaterialTheme.typography.labelLarge, color = MetinIkincil)
-                LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
-                    items(installedApps, key = { it.packageName }) { app ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Saat aralığı (23:00-07:00)", style = MaterialTheme.typography.bodyMedium, color = MetinIkincil)
+                    YesilAnahtar(checked = scheduleEnabled, onCheckedChange = { scheduleEnabled = it })
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Uygulama ara...", color = MetinSoluk) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MetinSoluk, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Engellenecek uygulamalar (${selectedPackages.size} seçili):",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MetinIkincil
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 210.dp)) {
+                    items(filteredApps, key = { it.packageName }) { app ->
                         val checked = selectedPackages.contains(app.packageName)
                         Row(
                             modifier = Modifier
@@ -440,11 +501,25 @@ private fun AddCustomModeDialog(
         },
         confirmButton = {
             AnaVurguButonu(
-                text = "Oluştur",
+                text = if (existing == null) "Oluştur" else "Kaydet",
                 enabled = name.isNotBlank() && selectedPackages.isNotEmpty(),
                 height = 42.dp,
                 onClick = {
-                    onSave(OzelMod(name = name.trim(), packageNames = selectedPackages.toList(), active = true))
+                    val saved = if (existing != null) {
+                        existing.copy(
+                            name = name.trim(),
+                            packageNames = selectedPackages.toList(),
+                            scheduleEnabled = scheduleEnabled
+                        )
+                    } else {
+                        OzelMod(
+                            name = name.trim(),
+                            packageNames = selectedPackages.toList(),
+                            scheduleEnabled = scheduleEnabled,
+                            active = true
+                        )
+                    }
+                    onSave(saved)
                 }
             )
         },
@@ -512,19 +587,30 @@ private fun AddWebRuleDialog(
 
 @Composable
 private fun AddAppGroupDialog(
+    existing: UygulamaGrubu?,
     installedApps: List<YukluUygulamaBilgisi>,
     onDismiss: () -> Unit,
     onSave: (UygulamaGrubu) -> Unit
 ) {
-    var groupName by remember { mutableStateOf("Sosyal Medya") }
-    var dailyLimit by remember { mutableStateOf("45") }
-    val selectedPackages = remember { mutableStateListOf<String>() }
+    var groupName by remember(existing?.id) { mutableStateOf(existing?.name ?: "Sosyal Medya") }
+    var dailyLimit by remember(existing?.id) { mutableStateOf((existing?.dailyLimitMinutes ?: 45).toString()) }
+    var searchQuery by remember { mutableStateOf("") }
+    val selectedPackages = remember(existing?.id) {
+        mutableStateListOf<String>().apply {
+            if (existing != null) addAll(existing.packageNames)
+        }
+    }
+    val filteredApps = remember(installedApps, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) installedApps
+        else installedApps.filter { it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = YuzeyKarti,
         shape = RoundedCornerShape(22.dp),
-        title = { Text("Uygulama Grubu", color = MetinAna) },
+        title = { Text(if (existing == null) "Uygulama Grubu" else "Grubu Düzenle", color = MetinAna) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -543,8 +629,17 @@ private fun AddAppGroupDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                LazyColumn(modifier = Modifier.heightIn(max = 200.dp)) {
-                    items(installedApps, key = { it.packageName }) { app ->
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Uygulama ara...", color = MetinSoluk) },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MetinSoluk, modifier = Modifier.size(18.dp)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(modifier = Modifier.heightIn(max = 190.dp)) {
+                    items(filteredApps, key = { it.packageName }) { app ->
                         val checked = selectedPackages.contains(app.packageName)
                         Row(
                             modifier = Modifier
@@ -571,18 +666,26 @@ private fun AddAppGroupDialog(
         },
         confirmButton = {
             AnaVurguButonu(
-                text = "Oluştur",
+                text = if (existing == null) "Oluştur" else "Kaydet",
                 enabled = groupName.isNotBlank() && selectedPackages.isNotEmpty(),
                 height = 42.dp,
                 onClick = {
-                    onSave(
+                    val limit = dailyLimit.toIntOrNull()?.coerceAtLeast(1) ?: 45
+                    val saved = if (existing != null) {
+                        existing.copy(
+                            name = groupName.trim(),
+                            packageNames = selectedPackages.toList(),
+                            dailyLimitMinutes = limit
+                        )
+                    } else {
                         UygulamaGrubu(
                             name = groupName.trim(),
                             packageNames = selectedPackages.toList(),
                             mode = KuralModu.DAILY_LIMIT,
-                            dailyLimitMinutes = dailyLimit.toIntOrNull()?.coerceAtLeast(1) ?: 45
+                            dailyLimitMinutes = limit
                         )
-                    )
+                    }
+                    onSave(saved)
                 }
             )
         },

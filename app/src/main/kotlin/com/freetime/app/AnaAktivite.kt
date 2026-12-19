@@ -178,6 +178,10 @@ private fun UygulamaKoku() {
                 closeDrawer()
             }
 
+            BackHandler(enabled = showNotesScreen && drawerProgress.value <= 0.1f) {
+                showNotesScreen = false
+            }
+
             Scaffold(
                 containerColor = ArkaPlanKoyu,
                 bottomBar = {
@@ -222,7 +226,9 @@ private fun UygulamaKoku() {
                                 onToggleShorts = { en -> repo.updateSettings { it.copy(youtubeShortsBlockEnabled = en) } },
                                 onToggleReels = { en -> repo.updateSettings { it.copy(instagramReelsBlockEnabled = en) } },
                                 onToggleExplore = { en -> repo.updateSettings { it.copy(instagramExploreBlockEnabled = en) } },
-                                onAddCustomMessage = { repo.addOrUpdateMessage(it) }
+                                onAddCustomMessage = { repo.addOrUpdateMessage(it) },
+                                onStartFocusSession = { mins -> repo.startFocusSession(mins) },
+                                onStopFocusSession = { repo.stopFocusSession() }
                             )
 
                             GezinmeSekmesi.QUESTS -> GorevlerEkrani(

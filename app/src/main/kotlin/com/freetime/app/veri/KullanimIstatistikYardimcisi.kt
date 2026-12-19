@@ -19,6 +19,31 @@ import java.time.temporal.ChronoUnit
 
 object KullanimIstatistikYardimcisi {
 
+    private val systemIgnoredPackages = setOf(
+        "android",
+        "com.android.systemui",
+        "com.google.android.gms",
+        "com.google.android.gsf",
+        "com.google.android.apps.nexuslauncher",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "com.sec.android.app.launcher",
+        "com.miui.home",
+        "com.huawei.android.launcher",
+        "com.oppo.launcher",
+        "com.oneplus.launcher",
+        "com.google.android.inputmethod.latin",
+        "com.samsung.android.honeyboard",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller"
+    )
+
+    private fun isIgnoredPackage(pkg: String, selfPackage: String): Boolean {
+        return pkg == selfPackage || pkg in systemIgnoredPackages
+    }
+
     private val iconCache = LruCache<String, ImageBitmap>(120)
 
     fun getCachedIcon(packageName: String): ImageBitmap? = iconCache.get(packageName)
@@ -121,7 +146,7 @@ object KullanimIstatistikYardimcisi {
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
                 val pkg = event.packageName ?: continue
-                if (pkg == context.packageName) continue
+                if (isIgnoredPackage(pkg, context.packageName)) continue
 
                 when (event.eventType) {
                     UsageEvents.Event.KEYGUARD_HIDDEN -> unlocks++
@@ -153,7 +178,7 @@ object KullanimIstatistikYardimcisi {
                 val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
                 if (!stats.isNullOrEmpty() && usageByPkg.isEmpty()) {
                     for (stat in stats) {
-                        if (stat.packageName == context.packageName) continue
+                        if (isIgnoredPackage(stat.packageName, context.packageName)) continue
                         if (stat.totalTimeInForeground > 0L) {
                             usageByPkg[stat.packageName] =
                                 (usageByPkg[stat.packageName] ?: 0L) + stat.totalTimeInForeground

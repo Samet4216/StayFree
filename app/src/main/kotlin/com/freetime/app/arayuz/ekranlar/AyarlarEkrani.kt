@@ -368,8 +368,13 @@ fun AyarlarEkrani(
             }
         }
 
-        // Subtle Classy Offline Footer (zero giant green banner clutter)
+        // Subtle Classy Offline Footer (dynamic versionName from PackageManager)
         item {
+            val appVersion = remember {
+                runCatching {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.5.0"
+                }.getOrDefault("1.5.0")
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -380,7 +385,7 @@ fun AyarlarEkrani(
                 CanliNokta(color = Zumrut, size = 6.dp)
                 Spacer(modifier = Modifier.size(8.dp))
                 Text(
-                    text = "%100 Çevrimdışı • İnternet İzni Yok • FreeTime v1.4",
+                    text = "%100 Çevrimdışı • İnternet İzni Yok • FreeTime v$appVersion",
                     style = MaterialTheme.typography.labelSmall,
                     color = MetinSoluk
                 )
