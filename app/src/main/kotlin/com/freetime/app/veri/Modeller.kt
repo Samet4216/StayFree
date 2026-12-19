@@ -11,7 +11,16 @@ enum class KuralHedefTuru {
     INCOGNITO,
     IN_APP_SHORTS,
     IN_APP_REELS,
-    IN_APP_EXPLORE
+    IN_APP_EXPLORE,
+    IN_APP_FB_REELS,
+    IN_APP_SNAP_SPOTLIGHT,
+    IN_APP_X_FOR_YOU
+}
+
+@Serializable
+enum class UygulamaTemasi {
+    DARK,
+    SAFE
 }
 
 @Serializable
@@ -118,6 +127,9 @@ data class UygulamaAyarlari(
     val youtubeShortsBlockEnabled: Boolean = false,
     val instagramReelsBlockEnabled: Boolean = false,
     val instagramExploreBlockEnabled: Boolean = false,
+    val facebookReelsBlockEnabled: Boolean = false,
+    val snapchatSpotlightBlockEnabled: Boolean = false,
+    val xForYouBlockEnabled: Boolean = false,
     val emergencyWaitSeconds: Int = 15,
     val emergencyDefaultMinutes: Int = 5,
     val emergencyDailyLimit: Int = 3,
@@ -128,7 +140,11 @@ data class UygulamaAyarlari(
     val sleepBlockedPackages: List<String> = emptyList(),
     val warnAt80Percent: Boolean = true,
     val overuseReminderMinutes: Int = 45,
-    val darkTheme: Boolean = true
+    val darkTheme: Boolean = true,
+    val theme: UygulamaTemasi = UygulamaTemasi.DARK,
+    val accentTheme: String = "ORMAN",
+    val autoDailyBackupEnabled: Boolean = true,
+    val lastDailyBackupIso: String = ""
 )
 
 @Serializable
@@ -161,7 +177,8 @@ data class GunlukGorev(
     val baseXp: Int = 60,
     val difficultyMultiplier: Double = 1.0,
     val pastAvgMinutes: Int = 0,
-    val manualCompleted: Boolean = false
+    val manualCompleted: Boolean = false,
+    val manualAnswer: Boolean? = null // null = bekleniyor, true = yaptim, false = yapamadim
 )
 
 @Serializable

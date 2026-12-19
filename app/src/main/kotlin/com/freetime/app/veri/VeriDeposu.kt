@@ -246,7 +246,7 @@ class VeriDeposu private constructor(context: Context) {
         update { st ->
             st.copy(
                 quests = st.quests.map {
-                    if (it.id == questId) it.copy(manualCompleted = completed) else it
+                    if (it.id == questId) it.copy(manualCompleted = completed, manualAnswer = completed) else it
                 }
             )
         }

@@ -1,6 +1,7 @@
 package com.freetime.app.veri
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,7 +17,27 @@ class VerimlilikMotoruTest {
     }
 
     @Test
-    fun noOpenQuestAwardsWeightedXpAndBuilds250UniqueBadges() {
+    fun freshInstallHasZeroAutoUnlockedBadgesAndPendingScoreBefore21() {
+        val result = VerimlilikMotoru.evaluate(
+            state = UygulamaDurumu(),
+            todayIso = "2026-12-19",
+            todayUsageMinutesByPkg = emptyMap(),
+            todayTotalMinutes = 0,
+            past7DayAvgTotalMinutes = 0.0,
+            todayResistedCount = 0,
+            todayEmergencyCount = 0,
+            currentHour = 14,
+            currentMinute = 30
+        )
+
+        assertFalse(result.isScoreRevealed)
+        assertEquals(0, result.badges.count { it.unlocked })
+        assertEquals(250, result.badges.size)
+        assertEquals(250, result.badges.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun noOpenQuestStaysInProgressBefore21AndCompletesAt21() {
         val quest = GunlukGorev(
             dateIso = "2026-12-13",
             type = GorevTuru.NO_OPEN,
@@ -27,23 +48,36 @@ class VerimlilikMotoruTest {
         )
         val state = UygulamaDurumu(quests = listOf(quest))
 
-        val result = VerimlilikMotoru.evaluate(
+        val daytime = VerimlilikMotoru.evaluate(
             state = state,
             todayIso = "2026-12-13",
             todayUsageMinutesByPkg = emptyMap(),
             todayTotalMinutes = 20,
             past7DayAvgTotalMinutes = 120.0,
             todayResistedCount = 2,
-            todayEmergencyCount = 0
+            todayEmergencyCount = 0,
+            currentHour = 15
         )
+        assertEquals(GorevDurumu.IN_PROGRESS, daytime.evaluatedTodayQuests.first().status)
+        assertEquals(0, daytime.evaluatedTodayQuests.first().earnedXp)
 
-        assertEquals(250, result.badges.size)
-        assertEquals(250, result.badges.map { it.id }.toSet().size)
-        assertEquals(GorevDurumu.COMPLETED, result.evaluatedTodayQuests.first().status)
-        assertEquals(Nadirlik.EFSANEVI, result.evaluatedTodayQuests.first().rarity)
-        assertEquals(210, result.evaluatedTodayQuests.first().earnedXp)
-        assertTrue(result.efficiencyScore >= 85)
-        assertTrue(result.badges.first { it.id == "q_rar_legend" }.unlocked)
+        val evening = VerimlilikMotoru.evaluate(
+            state = state,
+            todayIso = "2026-12-13",
+            todayUsageMinutesByPkg = emptyMap(),
+            todayTotalMinutes = 20,
+            past7DayAvgTotalMinutes = 120.0,
+            todayResistedCount = 2,
+            todayEmergencyCount = 0,
+            past7DayAvgByPkg = mapOf("com.instagram.android" to 60.0),
+            currentHour = 21
+        )
+        assertTrue(evening.isScoreRevealed)
+        assertEquals(GorevDurumu.COMPLETED, evening.evaluatedTodayQuests.first().status)
+        assertEquals(Nadirlik.EFSANEVI, evening.evaluatedTodayQuests.first().rarity)
+        assertEquals(210, evening.evaluatedTodayQuests.first().earnedXp)
+        assertTrue(evening.efficiencyScore >= 800)
+        assertTrue(evening.badges.first { it.id == "q_rar_legend" }.unlocked)
     }
 
     @Test
@@ -71,5 +105,51 @@ class VerimlilikMotoruTest {
         val mAmbitious = VerimlilikMotoru.computeGoalMultiplier(ambitious, 240.0)
         assertTrue(mAmbitious > mRelaxed)
         assertTrue(mAmbitious >= 2.5)
+    }
+
+    @Test
+    fun customQuestRequiresEveningAnswerAndHandlesYesOrNo() {
+        val pendingQuest = GunlukGorev(
+            dateIso = "2026-12-19",
+            type = GorevTuru.CUSTOM_TASK,
+            title = "25 sayfa kitap oku",
+            baseXp = 55,
+            difficultyMultiplier = 1.2
+        )
+        val pending = VerimlilikMotoru.evaluate(
+            state = UygulamaDurumu(quests = listOf(pendingQuest)),
+            todayIso = "2026-12-19",
+            todayUsageMinutesByPkg = emptyMap(),
+            todayTotalMinutes = 10,
+            past7DayAvgTotalMinutes = 60.0,
+            todayResistedCount = 0,
+            todayEmergencyCount = 0,
+            currentHour = 21
+        )
+        assertEquals(GorevDurumu.IN_PROGRESS, pending.evaluatedTodayQuests.first().status)
+
+        val done = VerimlilikMotoru.evaluate(
+            state = UygulamaDurumu(quests = listOf(pendingQuest.copy(manualAnswer = true, manualCompleted = true))),
+            todayIso = "2026-12-19",
+            todayUsageMinutesByPkg = emptyMap(),
+            todayTotalMinutes = 10,
+            past7DayAvgTotalMinutes = 60.0,
+            todayResistedCount = 0,
+            todayEmergencyCount = 0,
+            currentHour = 21
+        )
+        assertEquals(GorevDurumu.COMPLETED, done.evaluatedTodayQuests.first().status)
+
+        val failed = VerimlilikMotoru.evaluate(
+            state = UygulamaDurumu(quests = listOf(pendingQuest.copy(manualAnswer = false, manualCompleted = false))),
+            todayIso = "2026-12-19",
+            todayUsageMinutesByPkg = emptyMap(),
+            todayTotalMinutes = 10,
+            past7DayAvgTotalMinutes = 60.0,
+            todayResistedCount = 0,
+            todayEmergencyCount = 0,
+            currentHour = 21
+        )
+        assertEquals(GorevDurumu.FAILED, failed.evaluatedTodayQuests.first().status)
     }
 }

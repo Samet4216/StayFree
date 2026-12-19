@@ -73,6 +73,7 @@ data class RozetMetrikleri(
     val maxCompletedMultiplier: Double,
     val hasRarityWin: Set<Nadirlik>,
     val efficiencyScore: Int,
+    val isScoreRevealed: Boolean = false,
     val todayTotalMinutes: Int,
     val todayUnlocks: Int,
     val todayEmergencyCount: Int,
@@ -159,11 +160,11 @@ object RozetKatalogu {
         val customIncMsg = if (m.state.messages.find { it.isIncognitoDefault }?.body != defaultIncBody) 1 else 0
         val incLongMsg = if ((m.state.messages.find { it.isIncognitoDefault }?.body?.length ?: 0) >= 80) 1 else 0
 
-        list += make("inc_on", "Gölge Nöbetçisi", "Chrome gizli sekme korumasını aktif tut", RozetKategorisi.GIZLI_SEKME, Nadirlik.SIRADAN, incOn, 1)
+        list += make("inc_on", "Gölge Nöbetçisi", "Gizli sekme koruması açıkken ilk izni aktif et", RozetKategorisi.GIZLI_SEKME, Nadirlik.SIRADAN, if (incOn == 1 && m.activeAllPermissions) 1 else 0, 1)
         list += make("inc_msg", "Kendi Uyarın", "Gizli sekme mesajını kendine göre yaz", RozetKategorisi.GIZLI_SEKME, Nadirlik.SIRADAN, customIncMsg, 1)
-        list += make("inc_long_msg", "Derin Hatırlatma", "Gizli sekme için 80+ karakterlik mesaj yaz", RozetKategorisi.GIZLI_SEKME, Nadirlik.NADIR, incLongMsg, 1)
-        list += make("inc_clean_day", "Tertemiz Zihin", "Gizli sekme açıkken 0 acil durumla ilerle", RozetKategorisi.GIZLI_SEKME, Nadirlik.NADIR, if (incOn == 1 && m.todayEmergencyCount == 0) 1 else 0, 1)
-        list += make("inc_zero_today", "Gölgesiz Gün", "Koruma açıkken bugün 0 gizli sekme aç", RozetKategorisi.GIZLI_SEKME, Nadirlik.SIRADAN, if (incOn == 1 && m.todayIncognitoBlocked == 0) 1 else 0, 1)
+        list += make("inc_long_msg", "Derin Hatırlatma", "Gizli sekme için 80+ karakterlik mesaj yaz", RozetKategorisi.GIZLI_SEKME, Nadirlik.NADIR, if (customIncMsg == 1 && incLongMsg == 1) 1 else 0, 1)
+        list += make("inc_clean_day", "Tertemiz Zihin", "Akşam 21:00'de 0 acil durumla günü bitir", RozetKategorisi.GIZLI_SEKME, Nadirlik.NADIR, if (incOn == 1 && m.isScoreRevealed && m.todayTotalMinutes > 0 && m.todayEmergencyCount == 0) 1 else 0, 1)
+        list += make("inc_zero_today", "Gölgesiz Gün", "Akşam 21:00'de 0 gizli sekme ile günü bitir", RozetKategorisi.GIZLI_SEKME, Nadirlik.SIRADAN, if (incOn == 1 && m.isScoreRevealed && m.todayTotalMinutes > 0 && m.todayIncognitoBlocked == 0) 1 else 0, 1)
 
         val incCounts = listOf(
             Triple(1, "İlk Kapı Kapandı", Nadirlik.SIRADAN),
@@ -269,21 +270,22 @@ object RozetKatalogu {
         // 5. VERİMLİLİK & EKRAN DİSİPLİNİ (25 Rozet)
         // =========================================================================
         val effTiers = listOf(
-            Triple(50, "Dengeli Başlangıç", Nadirlik.SIRADAN),
-            Triple(60, "Isınma Turu", Nadirlik.SIRADAN),
-            Triple(65, "Yukarı İvme", Nadirlik.SIRADAN),
-            Triple(70, "Odak Çizgisi", Nadirlik.NADIR),
-            Triple(75, "Güçlü Tempo", Nadirlik.NADIR),
-            Triple(80, "Seksen Barajı", Nadirlik.NADIR),
-            Triple(85, "Lazer Odak", Nadirlik.DESTANSI),
-            Triple(88, "Keskin Zihin", Nadirlik.DESTANSI),
-            Triple(90, "Doksanlık Performans", Nadirlik.EFSANEVI),
-            Triple(93, "Zirve Verim", Nadirlik.EFSANEVI),
-            Triple(96, "Mükemmel Denge", Nadirlik.MITIK),
-            Triple(99, "Kusursuz Gün", Nadirlik.MITIK)
+            Triple(500, "Dengeli Başlangıç", Nadirlik.SIRADAN),
+            Triple(550, "Isınma Turu", Nadirlik.SIRADAN),
+            Triple(600, "Yukarı İvme", Nadirlik.SIRADAN),
+            Triple(650, "Odak Çizgisi", Nadirlik.NADIR),
+            Triple(700, "Güçlü Tempo", Nadirlik.NADIR),
+            Triple(750, "Yedi Yüz Elli Barajı", Nadirlik.NADIR),
+            Triple(800, "Lazer Odak", Nadirlik.DESTANSI),
+            Triple(850, "Keskin Zihin", Nadirlik.DESTANSI),
+            Triple(900, "Dokuz Yüzlük Gün", Nadirlik.EFSANEVI),
+            Triple(930, "Zirve Verim", Nadirlik.EFSANEVI),
+            Triple(960, "Mükemmel Denge", Nadirlik.MITIK),
+            Triple(990, "Kusursuz Gün", Nadirlik.MITIK)
         )
+        val revealedPoints = if (m.isScoreRevealed && m.todayTotalMinutes > 0) m.efficiencyScore else 0
         effTiers.forEach { (score, title, rar) ->
-            list += make("eff_$score", title, "Günlük %$score+ verimliliğe ulaş", RozetKategorisi.VERIMLILIK, rar, m.efficiencyScore, score)
+            list += make("eff_$score", title, "21:00 değerlendirmesinde $score+ puana ulaş", RozetKategorisi.VERIMLILIK, rar, revealedPoints, score)
         }
         val screenCaps = listOf(
             Triple(300, "5 Saat Altı", Nadirlik.SIRADAN),
@@ -298,11 +300,11 @@ object RozetKatalogu {
             Triple(15, "Ultra Detoks", Nadirlik.MITIK)
         )
         screenCaps.forEach { (cap, title, rar) ->
-            list += make("scr_$cap", title, "Bugünkü ekran süreni $cap dk altında tut", RozetKategorisi.VERIMLILIK, rar, if (m.todayTotalMinutes in 1..cap) 1 else 0, 1)
+            list += make("scr_$cap", title, "21:00'e kadar ekran süreni $cap dk altında tut", RozetKategorisi.VERIMLILIK, rar, if (m.isScoreRevealed && m.todayTotalMinutes in 1..cap) 1 else 0, 1)
         }
-        list += make("unl_40", "Az Bakış", "Bugün 40'tan az ekran açma", RozetKategorisi.VERIMLILIK, Nadirlik.SIRADAN, if (m.todayUnlocks in 1..39) 1 else 0, 1)
-        list += make("unl_20", "Sakin Eller", "Bugün 20'den az ekran açma", RozetKategorisi.VERIMLILIK, Nadirlik.NADIR, if (m.todayUnlocks in 1..19) 1 else 0, 1)
-        list += make("unl_10", "Zen Telefon", "Bugün 10'dan az ekran açma", RozetKategorisi.VERIMLILIK, Nadirlik.DESTANSI, if (m.todayUnlocks in 1..9) 1 else 0, 1)
+        list += make("unl_40", "Az Bakış", "21:00'e kadar 40'tan az ekran açma", RozetKategorisi.VERIMLILIK, Nadirlik.SIRADAN, if (m.isScoreRevealed && m.todayUnlocks in 1..39) 1 else 0, 1)
+        list += make("unl_20", "Sakin Eller", "21:00'e kadar 20'den az ekran açma", RozetKategorisi.VERIMLILIK, Nadirlik.NADIR, if (m.isScoreRevealed && m.todayUnlocks in 1..19) 1 else 0, 1)
+        list += make("unl_10", "Zen Telefon", "21:00'e kadar 10'dan az ekran açma", RozetKategorisi.VERIMLILIK, Nadirlik.DESTANSI, if (m.isScoreRevealed && m.todayUnlocks in 1..9) 1 else 0, 1)
 
         // =========================================================================
         // 6. FARKINDALIK & NOTLAR (25 Rozet)
@@ -404,10 +406,13 @@ object RozetKatalogu {
         list += make("m_ex_15", "Kişisel Manifesto", "15 özel uyarı mesajı ekle", RozetKategorisi.MESAJLAR, Nadirlik.EFSANEVI, extraMsgs, 15)
         list += make("m_ex_25", "İçsel Rehber", "25 özel uyarı mesajı ekle", RozetKategorisi.MESAJLAR, Nadirlik.MITIK, extraMsgs, 25)
 
-        list += make("m_len_50", "Net Cümle", "50+ karakterlik bir uyarı mesajı yaz", RozetKategorisi.MESAJLAR, Nadirlik.SIRADAN, maxMsgLen, 50)
-        list += make("m_len_100", "Gelecekten Mektup", "100+ karakterlik derin bir mesaj yaz", RozetKategorisi.MESAJLAR, Nadirlik.NADIR, maxMsgLen, 100)
-        list += make("m_len_180", "Uzun Yüzleşme", "180+ karakterlik güçlü bir mesaj yaz", RozetKategorisi.MESAJLAR, Nadirlik.DESTANSI, maxMsgLen, 180)
-        list += make("m_len_250", "Manifesto", "250+ karakterlik kapsamlı bir mesaj yaz", RozetKategorisi.MESAJLAR, Nadirlik.EFSANEVI, maxMsgLen, 250)
+        val userAuthoredMaxLen = m.state.messages
+            .filter { (!it.isDefault && !it.isIncognitoDefault) || (it.isDefault && customGenMsg == 1) || (it.isIncognitoDefault && customIncMsg == 1) }
+            .maxOfOrNull { it.body.length } ?: 0
+        list += make("m_len_50", "Net Cümle", "50+ karakterlik kendi uyarı mesajını yaz", RozetKategorisi.MESAJLAR, Nadirlik.SIRADAN, userAuthoredMaxLen, 50)
+        list += make("m_len_100", "Gelecekten Mektup", "100+ karakterlik derin bir mesaj yaz", RozetKategorisi.MESAJLAR, Nadirlik.NADIR, userAuthoredMaxLen, 100)
+        list += make("m_len_180", "Uzun Yüzleşme", "180+ karakterlik güçlü bir mesaj yaz", RozetKategorisi.MESAJLAR, Nadirlik.DESTANSI, userAuthoredMaxLen, 180)
+        list += make("m_len_250", "Manifesto", "250+ karakterlik kapsamlı bir mesaj yaz", RozetKategorisi.MESAJLAR, Nadirlik.EFSANEVI, userAuthoredMaxLen, 250)
 
         list += make("m_bind_1", "Nokta Atışı", "1 kurala özel mesaj bağla", RozetKategorisi.MESAJLAR, Nadirlik.SIRADAN, boundRules, 1)
         list += make("m_bind_2", "İkili Hedef", "2 kurala özel mesaj bağla", RozetKategorisi.MESAJLAR, Nadirlik.SIRADAN, boundRules, 2)
@@ -430,12 +435,12 @@ object RozetKatalogu {
         val totalEvents = m.state.events.size
         val totalEmergenciesAll = m.state.events.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED }
 
-        list += make("d_zero", "Sıfır Kaçış", "En az 1 görevle bugün hiç acil durum kullanma", RozetKategorisi.DISIPLIN, Nadirlik.NADIR, if (m.todayEmergencyCount == 0 && m.totalQuestsCreated > 0) 1 else 0, 1)
-        list += make("d_wait_15", "On Beş Saniye", "Acil durum beklemesini 15+ sn tut", RozetKategorisi.DISIPLIN, Nadirlik.SIRADAN, if (s.emergencyWaitSeconds >= 15) 1 else 0, 1)
+        list += make("d_zero", "Sıfır Kaçış", "En az 1 görevle 21:00'e kadar acil durum kullanma", RozetKategorisi.DISIPLIN, Nadirlik.NADIR, if (m.isScoreRevealed && m.todayEmergencyCount == 0 && m.totalQuestsCreated > 0) 1 else 0, 1)
+        list += make("d_wait_15", "On Beş Saniye", "15+ sn bekleme ile ilk engeli atlat", RozetKategorisi.DISIPLIN, Nadirlik.SIRADAN, if (s.emergencyWaitSeconds >= 15 && totalEvents >= 1) 1 else 0, 1)
         list += make("d_wait_30", "Sabır Taşı", "Acil durum beklemesini 30 sn yap", RozetKategorisi.DISIPLIN, Nadirlik.NADIR, if (s.emergencyWaitSeconds >= 30) 1 else 0, 1)
         list += make("d_lim_2", "Sıkı Limit", "Günlük acil durum hakkını 2 veya altına indir", RozetKategorisi.DISIPLIN, Nadirlik.NADIR, if (s.emergencyDailyLimit <= 2) 1 else 0, 1)
         list += make("d_lim_1", "Tek Kurşun", "Günlük acil durum hakkını 1'e indir", RozetKategorisi.DISIPLIN, Nadirlik.DESTANSI, if (s.emergencyDailyLimit <= 1) 1 else 0, 1)
-        list += make("d_reason", "Bahane Yok", "Acil durumda sebep yazmayı zorunlu tut", RozetKategorisi.DISIPLIN, Nadirlik.SIRADAN, if (s.requireEmergencyReason) 1 else 0, 1)
+        list += make("d_reason", "Bahane Yok", "Sebep zorunluluğu açıkken ilk engeli atlat", RozetKategorisi.DISIPLIN, Nadirlik.SIRADAN, if (s.requireEmergencyReason && totalEvents >= 1) 1 else 0, 1)
         list += make("d_dur_2", "Kısa Mola", "Varsayılan acil durum süresini 2 dk yap", RozetKategorisi.DISIPLIN, Nadirlik.NADIR, if (s.emergencyDefaultMinutes <= 2) 1 else 0, 1)
         list += make("d_hardcore", "Demir Ayarlar", "30 sn bekleme + 1 hak + 2 dk + sebep zorunlu", RozetKategorisi.DISIPLIN, Nadirlik.EFSANEVI, if (s.emergencyWaitSeconds >= 30 && s.emergencyDailyLimit <= 1 && s.emergencyDefaultMinutes <= 2 && s.requireEmergencyReason) 1 else 0, 1)
 
@@ -463,8 +468,8 @@ object RozetKatalogu {
         // 10. GİZLİLİK, ÖZGÜRLÜK & META KOLEKSİYON (25 Rozet)
         // =========================================================================
         val webDomainsTracked = m.state.websiteUsage.map { it.domain }.distinct().size
-        list += make("sp_offline", "Veri Egemenliği", "%100 çevrimdışı ve sıfır internetli FreeTime kullan", RozetKategorisi.OZEL, Nadirlik.SIRADAN, 1, 1)
-        list += make("sp_freedom", "Zincirler Kırıldı", "Kendi kontrolünü eline almaya başla", RozetKategorisi.OZEL, Nadirlik.SIRADAN, 1, 1)
+        list += make("sp_offline", "Veri Egemenliği", "İlk dürtünü yen veya ilk görevini tamamla", RozetKategorisi.OZEL, Nadirlik.SIRADAN, if (m.totalResisted >= 1 || m.totalQuestsCompleted >= 1) 1 else 0, 1)
+        list += make("sp_freedom", "Zincirler Kırıldı", "İlk uygulama kuralını oluşturup yola çık", RozetKategorisi.OZEL, Nadirlik.SIRADAN, if (m.appRulesCount >= 1) 1 else 0, 1)
         list += make("sp_perms", "Tam Donanım", "4 temel sistem izninin tamamını aç", RozetKategorisi.OZEL, Nadirlik.NADIR, if (m.activeAllPermissions) 1 else 0, 1)
         list += make("sp_web_1", "Web Gözlemcisi", "Chrome'da ilk site kullanım kaydını topla", RozetKategorisi.OZEL, Nadirlik.SIRADAN, webDomainsTracked, 1)
         list += make("sp_web_5", "Beş Alan Adı", "Chrome'da 5 farklı site kullanımını takip et", RozetKategorisi.OZEL, Nadirlik.SIRADAN, webDomainsTracked, 5)

@@ -7,9 +7,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
@@ -47,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,14 +74,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.freetime.app.veri.VeriDeposu
+import com.freetime.app.veri.UygulamaTemasi
+import com.freetime.app.veri.YedeklemeYardimcisi
 import com.freetime.app.veri.YukluUygulamaBilgisi
 import com.freetime.app.veri.KullanimIstatistikYardimcisi
 import com.freetime.app.servis.IzinYardimcisi
 import com.freetime.app.arayuz.bilesenler.CamKart
 import com.freetime.app.arayuz.bilesenler.IkonRozeti
 import com.freetime.app.arayuz.bilesenler.CanliNokta
+import com.freetime.app.arayuz.bilesenler.TemaArkaPlanDekoru
 import com.freetime.app.arayuz.bilesenler.YumusakAyirici
 import com.freetime.app.arayuz.ekranlar.AnaEkran
+import com.freetime.app.arayuz.ekranlar.AnalizEkrani
 import com.freetime.app.arayuz.ekranlar.NotlarEkrani
 import com.freetime.app.arayuz.ekranlar.GorevlerEkrani
 import com.freetime.app.arayuz.ekranlar.KurallarEkrani
@@ -89,6 +97,7 @@ import com.freetime.app.arayuz.tema.OrmanKapsayici
 import com.freetime.app.arayuz.tema.FreeTimeTemasi
 import com.freetime.app.arayuz.tema.AltBarYuzeyi
 import com.freetime.app.arayuz.tema.YuzeyKarti
+import com.freetime.app.arayuz.tema.YuzeyKartiYukseltilmis
 import com.freetime.app.arayuz.tema.MetinSoluk
 import com.freetime.app.arayuz.tema.MetinAna
 import com.freetime.app.arayuz.tema.MetinIkincil
@@ -112,18 +121,34 @@ class AnaAktivite : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
         setContent {
-            UygulamaKoku()
+            UygulamaKoku(
+                onThemeChanged = { isDark ->
+                    enableEdgeToEdge(
+                        statusBarStyle = if (isDark) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        },
+                        navigationBarStyle = if (isDark) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        }
+                    )
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun UygulamaKoku() {
+private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val repo = remember { VeriDeposu.getInstance(context) }
     val state by repo.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNotesScreen by remember { mutableStateOf(false) }
+    var showAnalysisScreen by remember { mutableStateOf(false) }
     var openBadgesDirectly by remember { mutableStateOf(false) }
     var openGoalsDirectly by remember { mutableStateOf(false) }
 
@@ -133,12 +158,18 @@ private fun UygulamaKoku() {
     var installedApps by remember { mutableStateOf<List<YukluUygulamaBilgisi>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    // Async off-main-thread installed app list loading (eliminates startup & resume jank!)
+    // Async off-main-thread installed app list loading + daily Download/StayFree packaging
     LaunchedEffect(refreshTick) {
         val apps = withContext(Dispatchers.IO) {
+            YedeklemeYardimcisi.runDailyAutoPackageIfNeeded(context, repo)
             KullanimIstatistikYardimcisi.getInstalledLaunchableApps(context)
         }
         installedApps = apps
+    }
+
+    val isDarkTheme = state.settings.theme == UygulamaTemasi.DARK
+    SideEffect {
+        onThemeChanged(isDarkTheme)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -153,12 +184,16 @@ private fun UygulamaKoku() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    FreeTimeTemasi(darkTheme = true) {
+    FreeTimeTemasi(
+        theme = state.settings.theme
+    ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ArkaPlanKoyu)
         ) {
+            TemaArkaPlanDekoru()
+
             val screenWidthPx = with(LocalDensity.current) { maxWidth.toPx() }.coerceAtLeast(1f)
             val drawerProgress = remember { Animatable(0f) }
 
@@ -178,14 +213,15 @@ private fun UygulamaKoku() {
                 closeDrawer()
             }
 
-            BackHandler(enabled = showNotesScreen && drawerProgress.value <= 0.1f) {
+            BackHandler(enabled = (showNotesScreen || showAnalysisScreen) && drawerProgress.value <= 0.1f) {
                 showNotesScreen = false
+                showAnalysisScreen = false
             }
 
             Scaffold(
-                containerColor = ArkaPlanKoyu,
+                containerColor = Color.Transparent,
                 bottomBar = {
-                    if (!showNotesScreen) {
+                    if (!showNotesScreen && !showAnalysisScreen) {
                         AltGezinmeCubugu(
                             selectedIndex = selectedTab,
                             onSelect = { selectedTab = it }
@@ -205,9 +241,20 @@ private fun UygulamaKoku() {
                             onAddNote = { repo.addNote(it) },
                             onDeleteNote = { repo.deleteNote(it) }
                         )
+                    } else if (showAnalysisScreen) {
+                        AnalizEkrani(
+                            state = state,
+                            refreshTick = refreshTick,
+                            onBack = { showAnalysisScreen = false }
+                        )
                     } else {
-                        when (GezinmeSekmesi.entries[selectedTab]) {
-                            GezinmeSekmesi.HOME -> AnaEkran(
+                        Crossfade(
+                            targetState = GezinmeSekmesi.entries[selectedTab],
+                            animationSpec = tween(200),
+                            label = "sekme_gecisi"
+                        ) { tab ->
+                            when (tab) {
+                                GezinmeSekmesi.HOME -> AnaEkran(
                                 state = state,
                                 permissionStatus = permissionStatus,
                                 refreshTick = refreshTick,
@@ -226,9 +273,10 @@ private fun UygulamaKoku() {
                                 onToggleShorts = { en -> repo.updateSettings { it.copy(youtubeShortsBlockEnabled = en) } },
                                 onToggleReels = { en -> repo.updateSettings { it.copy(instagramReelsBlockEnabled = en) } },
                                 onToggleExplore = { en -> repo.updateSettings { it.copy(instagramExploreBlockEnabled = en) } },
-                                onAddCustomMessage = { repo.addOrUpdateMessage(it) },
-                                onStartFocusSession = { mins -> repo.startFocusSession(mins) },
-                                onStopFocusSession = { repo.stopFocusSession() }
+                                onToggleFbReels = { en -> repo.updateSettings { it.copy(facebookReelsBlockEnabled = en) } },
+                                onToggleSnapSpotlight = { en -> repo.updateSettings { it.copy(snapchatSpotlightBlockEnabled = en) } },
+                                onToggleXForYou = { en -> repo.updateSettings { it.copy(xForYouBlockEnabled = en) } },
+                                onAddCustomMessage = { repo.addOrUpdateMessage(it) }
                             )
 
                             GezinmeSekmesi.QUESTS -> GorevlerEkrani(
@@ -254,6 +302,12 @@ private fun UygulamaKoku() {
                                 installedApps = installedApps,
                                 onOpenDrawer = { openDrawer() },
                                 onToggleIncognito = { en -> repo.updateSettings { it.copy(incognitoBlockEnabled = en) } },
+                                onToggleShorts = { en -> repo.updateSettings { it.copy(youtubeShortsBlockEnabled = en) } },
+                                onToggleReels = { en -> repo.updateSettings { it.copy(instagramReelsBlockEnabled = en) } },
+                                onToggleExplore = { en -> repo.updateSettings { it.copy(instagramExploreBlockEnabled = en) } },
+                                onToggleFbReels = { en -> repo.updateSettings { it.copy(facebookReelsBlockEnabled = en) } },
+                                onToggleSnapSpotlight = { en -> repo.updateSettings { it.copy(snapchatSpotlightBlockEnabled = en) } },
+                                onToggleXForYou = { en -> repo.updateSettings { it.copy(xForYouBlockEnabled = en) } },
                                 onAddMode = { repo.addOrUpdateMode(it) },
                                 onToggleMode = { id, active -> repo.toggleMode(id, active) },
                                 onDeleteMode = { repo.deleteMode(it) },
@@ -275,6 +329,7 @@ private fun UygulamaKoku() {
                                 onExportJson = { repo.exportJson() },
                                 onImportJson = { repo.importJson(it) }
                             )
+                        }
                         }
                     }
                 }
@@ -331,20 +386,29 @@ private fun UygulamaKoku() {
                         notesCount = state.notes.size,
                         activeRulesCount = state.rules.count { it.enabled } + state.modes.count { it.active },
                         showNotesSelected = showNotesScreen,
+                        showAnalysisSelected = showAnalysisScreen,
                         selectedTab = selectedTab,
                         onClose = { closeDrawer() },
                         onOpenNotes = {
+                            showAnalysisScreen = false
                             showNotesScreen = true
+                            closeDrawer()
+                        },
+                        onOpenAnalysis = {
+                            showNotesScreen = false
+                            showAnalysisScreen = true
                             closeDrawer()
                         },
                         onOpenBadges = {
                             showNotesScreen = false
+                            showAnalysisScreen = false
                             selectedTab = GezinmeSekmesi.QUESTS.ordinal
                             openBadgesDirectly = true
                             closeDrawer()
                         },
                         onSelectTab = { idx ->
                             showNotesScreen = false
+                            showAnalysisScreen = false
                             selectedTab = idx
                             closeDrawer()
                         }
@@ -360,9 +424,11 @@ private fun TamEkranMenuIcerigi(
     notesCount: Int,
     activeRulesCount: Int,
     showNotesSelected: Boolean,
+    showAnalysisSelected: Boolean,
     selectedTab: Int,
     onClose: () -> Unit,
     onOpenNotes: () -> Unit,
+    onOpenAnalysis: () -> Unit,
     onOpenBadges: () -> Unit,
     onSelectTab: (Int) -> Unit
 ) {
@@ -458,6 +524,33 @@ private fun TamEkranMenuIcerigi(
                 }
             }
 
+            // Featured Analiz & Trendler Bento Card in Hamburger Menu
+            CamKart(
+                highlighted = showAnalysisSelected,
+                cornerRadius = 20.dp,
+                contentPadding = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenAnalysis)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    IkonRozeti(icon = Icons.Outlined.Insights, tint = OrmanVurgu, background = OrmanKapsayici, size = 40.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Analiz & Trendler", style = MaterialTheme.typography.titleMedium, color = MetinAna)
+                        Text(
+                            text = "Dürtü ısı haritası, bahaneler, haftalık/aylık trend ve seri",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp,
+                            color = MetinIkincil
+                        )
+                    }
+                }
+            }
+
             Text(
                 text = "MENÜ",
                 fontSize = 11.sp,
@@ -475,7 +568,7 @@ private fun TamEkranMenuIcerigi(
                     .background(YuzeyKarti)
             ) {
                 GezinmeSekmesi.entries.forEachIndexed { idx, tab ->
-                    val active = !showNotesSelected && selectedTab == idx
+                    val active = !showNotesSelected && !showAnalysisSelected && selectedTab == idx
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -491,7 +584,7 @@ private fun TamEkranMenuIcerigi(
                             IkonRozeti(
                                 icon = tab.icon,
                                 tint = if (active) OrmanVurgu else MetinIkincil,
-                                background = if (active) OrmanKapsayici else Color(0xFF1A1A1C),
+                                background = if (active) OrmanKapsayici else YuzeyKartiYukseltilmis,
                                 size = 36.dp
                             )
                             Column {

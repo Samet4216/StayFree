@@ -1,6 +1,11 @@
 package com.freetime.app.arayuz.ekranlar
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,15 +43,16 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material.icons.outlined.Timer
-import kotlinx.coroutines.delay
 import androidx.compose.ui.input.pointer.pointerInput
 import com.freetime.app.veri.GunlukNot
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -84,7 +90,6 @@ import androidx.compose.ui.unit.sp
 import com.freetime.app.veri.UygulamaKullanimIstatistigi
 import com.freetime.app.veri.EngelKurali
 import com.freetime.app.veri.OzelMesaj
-import com.freetime.app.veri.OdakOturumu
 import com.freetime.app.veri.UygulamaDurumu
 import com.freetime.app.veri.SaatlikKullanimNoktasi
 import com.freetime.app.veri.KuralDegerlendirici
@@ -150,9 +155,10 @@ fun AnaEkran(
     onToggleShorts: (Boolean) -> Unit,
     onToggleReels: (Boolean) -> Unit,
     onToggleExplore: (Boolean) -> Unit,
-    onAddCustomMessage: (OzelMesaj) -> Unit,
-    onStartFocusSession: (Int) -> Unit = {},
-    onStopFocusSession: () -> Unit = {}
+    onToggleFbReels: (Boolean) -> Unit,
+    onToggleSnapSpotlight: (Boolean) -> Unit,
+    onToggleXForYou: (Boolean) -> Unit,
+    onAddCustomMessage: (OzelMesaj) -> Unit
 ) {
     val context = LocalContext.current
     val today = remember(refreshTick) { LocalDate.now() }
@@ -160,7 +166,7 @@ fun AnaEkran(
     var selection by remember { mutableStateOf<DateRangeSelection>(DateRangeSelection.SingleDay(today)) }
     var showDatePresetSheet by remember { mutableStateOf(false) }
     var showCalendarDialog by remember { mutableStateOf(false) }
-    var showHourlyGraph by remember { mutableStateOf(false) }
+    var showHourlyGraph by remember { mutableStateOf(true) }
     var selectedHour by remember { mutableStateOf<Int?>(null) }
     var selectedAppForSheet by remember { mutableStateOf<UygulamaKullanimIstatistigi?>(null) }
 
@@ -336,7 +342,7 @@ fun AnaEkran(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
                         BolumBasligi("EKRAN SÜRESİ")
@@ -351,10 +357,10 @@ fun AnaEkran(
                     }
 
                     IkincilButon(
-                        text = if (showHourlyGraph) "Grafiği Gizle" else "Saatlik",
+                        text = if (showHourlyGraph) "Gizle" else "Saatlik",
                         icon = Icons.AutoMirrored.Outlined.ShowChart,
                         accent = showHourlyGraph,
-                        height = 36.dp,
+                        height = 38.dp,
                         onClick = { showHourlyGraph = !showHourlyGraph }
                     )
                 }
@@ -416,7 +422,7 @@ fun AnaEkran(
                             .fillMaxWidth()
                             .padding(top = 16.dp)
                     ) {
-                        HourlyDotChart(
+                        SaatlikKullanimGrafigi(
                             points = report.hourlyPoints,
                             selectedHour = selectedHour,
                             onSelectHour = { h -> selectedHour = if (selectedHour == h) null else h }
@@ -491,17 +497,6 @@ fun AnaEkran(
                     Text("Belirle", style = MaterialTheme.typography.labelLarge, color = Zumrut)
                 }
             }
-        }
-
-        // Hizli Odak (Timed Focus Session Card)
-        item {
-            HizliOdakKarti(
-                focusSession = state.focusSession,
-                trackedAppCount = state.rules.count { it.targetType == KuralHedefTuru.APP && it.enabled },
-                onStart = onStartFocusSession,
-                onStop = onStopFocusSession
-            )
-            Spacer(modifier = Modifier.height(16.dp))
         }
 
         // Per-Hour App Breakdown (shown cleanly when user taps a dot on the Hourly Graph)
@@ -895,6 +890,9 @@ fun AnaEkran(
             onToggleShorts = onToggleShorts,
             onToggleReels = onToggleReels,
             onToggleExplore = onToggleExplore,
+            onToggleFbReels = onToggleFbReels,
+            onToggleSnapSpotlight = onToggleSnapSpotlight,
+            onToggleXForYou = onToggleXForYou,
             onAddCustomMessage = onAddCustomMessage
         )
     }
@@ -1037,148 +1035,190 @@ private fun AppUsageRow(
 }
 
 @Composable
-private fun HourlyDotChart(
+fun SaatlikKullanimGrafigi(
     points: List<SaatlikKullanimNoktasi>,
     selectedHour: Int?,
     onSelectHour: (Int) -> Unit
 ) {
-    val maxMin = (points.maxOfOrNull { it.minutes } ?: 10f).coerceAtLeast(10f)
+    val maxMin = (points.maxOfOrNull { it.minutes } ?: 15f).coerceAtLeast(15f)
+    val ceilMax = ((maxMin / 5f).toInt() + 1) * 5
     val peak = points.maxByOrNull { it.minutes }
     val selectedPoint = selectedHour?.let { h -> points.getOrNull(h) }
+    val haptic = LocalHapticFeedback.current
+    var lastScrubHour by remember { mutableStateOf<Int?>(null) }
+    val barReveal = remember { Animatable(0f) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LaunchedEffect(points) {
+        barReveal.snapTo(0f)
+        barReveal.animateTo(1f, animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing))
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Saatlik Yoğunluk (Noktaya dokun)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MetinIkincil
-            )
+            Column {
+                Text(
+                    text = "Saatlik Dağılım",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MetinAna
+                )
+                Text(
+                    text = "Detay için çubuğa dokun veya kaydır",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MetinSoluk
+                )
+            }
             val badgeText = when {
                 selectedPoint != null ->
                     "%02d:00  •  %d dk".format(selectedPoint.hour, selectedPoint.minutes.roundToInt())
                 peak != null && peak.minutes >= 1f ->
                     "Zirve %02d:00 • %d dk".format(peak.hour, peak.minutes.roundToInt())
-                else -> "0 dk"
+                else -> "Henüz veri yok"
             }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(ZumrutKapsayici)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = 11.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = badgeText,
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color = Zumrut
-                )
-            }
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(126.dp)
-                .pointerInput(points) {
-                    detectTapGestures { offset ->
-                        if (points.size < 2) return@detectTapGestures
-                        val leftPad = 10.dp.toPx()
-                        val rightPad = 10.dp.toPx()
-                        val chartW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                        val relX = ((offset.x - leftPad) / chartW).coerceIn(0f, 1f)
-                        val idx = (relX * (points.size - 1)).roundToInt().coerceIn(0, points.lastIndex)
-                        onSelectHour(idx)
-                    }
-                }
-        ) {
-            val leftPad = 10.dp.toPx()
-            val rightPad = 10.dp.toPx()
-            val topPad = 14.dp.toPx()
-            val bottomPad = 10.dp.toPx()
-            val chartW = size.width - leftPad - rightPad
-            val chartH = size.height - topPad - bottomPad
-
-            for (i in 0..2) {
-                val y = topPad + chartH * (i / 2f)
-                drawLine(
-                    color = HafifAyirici,
-                    start = Offset(leftPad, y),
-                    end = Offset(size.width - rightPad, y),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            if (points.size < 2) return@Canvas
-            val stepX = chartW / (points.size - 1)
-
-            // Selected hour vertical indicator line
-            selectedHour?.let { selIdx ->
-                val sx = leftPad + selIdx * stepX
-                drawLine(
-                    color = Zumrut.copy(alpha = 0.4f),
-                    start = Offset(sx, topPad),
-                    end = Offset(sx, topPad + chartH),
-                    strokeWidth = 1.2.dp.toPx()
-                )
-            }
-
-            // Subtle connecting line
-            for (i in 0 until points.lastIndex) {
-                val p1 = points[i]
-                val p2 = points[i + 1]
-                val x1 = leftPad + i * stepX
-                val y1 = topPad + chartH * (1f - (p1.minutes / maxMin).coerceIn(0f, 1f))
-                val x2 = leftPad + (i + 1) * stepX
-                val y2 = topPad + chartH * (1f - (p2.minutes / maxMin).coerceIn(0f, 1f))
-                drawLine(
-                    color = Zumrut.copy(alpha = 0.30f),
-                    start = Offset(x1, y1),
-                    end = Offset(x2, y2),
-                    strokeWidth = 1.5.dp.toPx()
-                )
-            }
-
-            // Interactive dots
-            points.forEachIndexed { index, pt ->
-                val x = leftPad + index * stepX
-                val norm = (pt.minutes / maxMin).coerceIn(0f, 1f)
-                val y = topPad + chartH * (1f - norm)
-                val isSelected = selectedHour == index
-                val dotColor = when {
-                    isSelected -> Zumrut
-                    pt.minutes >= 0.5f -> kullanimCubuguRengi(norm * 0.6f)
-                    else -> MetinSoluk.copy(alpha = 0.38f)
-                }
-                val radius = when {
-                    isSelected -> 6.dp.toPx()
-                    pt.minutes >= 0.5f -> 4.dp.toPx()
-                    else -> 2.4.dp.toPx()
-                }
-
-                if (isSelected || pt.minutes >= 0.5f) {
-                    drawCircle(
-                        color = dotColor.copy(alpha = if (isSelected) 0.32f else 0.2f),
-                        radius = radius * 2.1f,
-                        center = Offset(x, y)
-                    )
-                }
-                drawCircle(
-                    color = dotColor,
-                    radius = radius,
-                    center = Offset(x, y)
                 )
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(136.dp)
+                    .pointerInput(points) {
+                        detectTapGestures { offset ->
+                            if (points.isEmpty()) return@detectTapGestures
+                            val chartW = size.width.toFloat().coerceAtLeast(1f)
+                            val idx = ((offset.x / chartW) * points.size).toInt().coerceIn(0, points.lastIndex)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectHour(idx)
+                        }
+                    }
+                    .pointerInput(points) {
+                        detectHorizontalDragGestures { change, _ ->
+                            if (points.isEmpty()) return@detectHorizontalDragGestures
+                            val chartW = size.width.toFloat().coerceAtLeast(1f)
+                            val idx = ((change.position.x / chartW) * points.size).toInt().coerceIn(0, points.lastIndex)
+                            if (idx != lastScrubHour) {
+                                lastScrubHour = idx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectHour(idx)
+                            }
+                        }
+                    }
+            ) {
+                val topPad = 8.dp.toPx()
+                val bottomPad = 6.dp.toPx()
+                val chartW = size.width
+                val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+
+                // Dashed horizontal reference lines (0%, 50%, 100%)
+                for (i in 0..2) {
+                    val y = topPad + chartH * (i / 2f)
+                    drawLine(
+                        color = HafifAyirici,
+                        start = Offset(0f, y),
+                        end = Offset(chartW, y),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = if (i == 2) null else dashEffect
+                    )
+                }
+
+                if (points.isEmpty()) return@Canvas
+                val slotW = chartW / points.size
+                val barW = (slotW * 0.56f).coerceIn(4.dp.toPx(), 12.dp.toPx())
+                val corner = CornerRadius(barW / 2f, barW / 2f)
+
+                points.forEachIndexed { index, pt ->
+                    val left = index * slotW + (slotW - barW) / 2f
+                    val isSelected = selectedHour == index
+
+                    // Subtle background track bar for visual rhythm
+                    drawRoundRect(
+                        color = if (isSelected) Zumrut.copy(alpha = 0.14f) else YuzeyKartiYukseltilmis.copy(alpha = 0.7f),
+                        topLeft = Offset(left, topPad),
+                        size = Size(barW, chartH),
+                        cornerRadius = corner
+                    )
+
+                    val norm = (pt.minutes / ceilMax.toFloat()).coerceIn(0f, 1f) * barReveal.value
+                    if (pt.minutes >= 0.3f) {
+                        val barH = (chartH * norm).coerceAtLeast(6.dp.toPx())
+                        val topY = topPad + chartH - barH
+                        val topColor = if (isSelected) Zumrut else kullanimCubuguRengi(norm * 0.75f)
+                        val bottomColor = topColor.copy(alpha = if (isSelected) 0.95f else 0.55f)
+
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = Zumrut.copy(alpha = 0.24f),
+                                topLeft = Offset(left - 2.dp.toPx(), topY - 2.dp.toPx()),
+                                size = Size(barW + 4.dp.toPx(), barH + 2.dp.toPx()),
+                                cornerRadius = CornerRadius((barW + 4.dp.toPx()) / 2f, (barW + 4.dp.toPx()) / 2f)
+                            )
+                        }
+
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(topColor, bottomColor),
+                                startY = topY,
+                                endY = topPad + chartH
+                            ),
+                            topLeft = Offset(left, topY),
+                            size = Size(barW, barH),
+                            cornerRadius = corner
+                        )
+                    } else if (isSelected) {
+                        // Highlight marker even when 0m so user sees selected hour clearly
+                        drawRoundRect(
+                            color = Zumrut.copy(alpha = 0.65f),
+                            topLeft = Offset(left, topPad + chartH - 4.dp.toPx()),
+                            size = Size(barW, 4.dp.toPx()),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            // Clean Y-Axis scale labels
+            Column(
+                modifier = Modifier.height(136.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Text("${ceilMax}dk", fontSize = 10.sp, color = MetinSoluk)
+                Text("${ceilMax / 2}dk", fontSize = 10.sp, color = MetinSoluk)
+                Text("0", fontSize = 10.sp, color = MetinSoluk)
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 34.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf("00:00", "06:00", "12:00", "18:00", "23:00").forEach { lbl ->
-                Text(lbl, style = MaterialTheme.typography.labelSmall, color = MetinSoluk)
+            listOf("00", "06", "12", "18", "23").forEach { lbl ->
+                Text("$lbl:00", style = MaterialTheme.typography.labelSmall, color = MetinSoluk)
             }
         }
     }
@@ -1225,9 +1265,10 @@ private fun AppControlBottomSheet(
     onToggleShorts: (Boolean) -> Unit,
     onToggleReels: (Boolean) -> Unit,
     onToggleExplore: (Boolean) -> Unit,
-    onAddCustomMessage: (OzelMesaj) -> Unit,
-    onStartFocusSession: (Int) -> Unit = {},
-    onStopFocusSession: () -> Unit = {}
+    onToggleFbReels: (Boolean) -> Unit,
+    onToggleSnapSpotlight: (Boolean) -> Unit,
+    onToggleXForYou: (Boolean) -> Unit,
+    onAddCustomMessage: (OzelMesaj) -> Unit
 ) {
     val existingRule = remember(state.rules, app.packageName) {
         state.rules.find { it.targetType == KuralHedefTuru.APP && it.targetValue == app.packageName }
@@ -1244,6 +1285,9 @@ private fun AppControlBottomSheet(
     val isInstagram = app.packageName.contains("instagram", ignoreCase = true)
     val isYouTube = app.packageName.contains("youtube", ignoreCase = true)
     val isChrome = app.packageName.contains("chrome", ignoreCase = true)
+    val isFacebook = app.packageName.contains("facebook", ignoreCase = true)
+    val isSnapchat = app.packageName.contains("snapchat", ignoreCase = true)
+    val isTwitterX = app.packageName.contains("twitter", ignoreCase = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1287,8 +1331,8 @@ private fun AppControlBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Contextual In-App Controls (Instagram Reels, YouTube Shorts, Chrome Incognito)
-            if (isInstagram || isYouTube || isChrome) {
+            // Contextual In-App Controls
+            if (isInstagram || isYouTube || isChrome || isFacebook || isSnapchat || isTwitterX) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1304,6 +1348,15 @@ private fun AppControlBottomSheet(
                     }
                     if (isYouTube) {
                         InAppToggleRow("YouTube Shorts Engelle", "Normal videolar açık, Shorts engelli", state.settings.youtubeShortsBlockEnabled, onToggleShorts)
+                    }
+                    if (isFacebook) {
+                        InAppToggleRow("Facebook Reels Engelle", "Kısa Reels akışını otomatik engelle", state.settings.facebookReelsBlockEnabled, onToggleFbReels)
+                    }
+                    if (isSnapchat) {
+                        InAppToggleRow("Snapchat Spotlight Engelle", "Spotlight video akışını engelle", state.settings.snapchatSpotlightBlockEnabled, onToggleSnapSpotlight)
+                    }
+                    if (isTwitterX) {
+                        InAppToggleRow("X \"Sana Özel\" Engelle", "Algoritmik Sana Özel sekmesini engelle", state.settings.xForYouBlockEnabled, onToggleXForYou)
                     }
                     if (isChrome) {
                         InAppToggleRow("Gizli Sekme Engeli", "Acil durum kapalı • Anında kapatır", state.settings.incognitoBlockEnabled, onToggleIncognito)
@@ -1566,165 +1619,4 @@ private fun missingPermissionLabel(status: IzinDurumu): String = when {
     !status.notificationListenerEnabled -> "Gizli sekme için bildirim erişimi gerekli"
     !status.usageStatsGranted -> "Süre takibi için kullanım erişimi gerekli"
     else -> "Engel ekranı için üstte gösterme izni gerekli"
-}
-
-@Composable
-private fun HizliOdakKarti(
-    focusSession: OdakOturumu,
-    trackedAppCount: Int,
-    onStart: (Int) -> Unit,
-    onStop: () -> Unit
-) {
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    val isActive = focusSession.active && focusSession.endsAtMillis > nowMs
-
-    LaunchedEffect(focusSession.active, focusSession.endsAtMillis) {
-        if (focusSession.active) {
-            while (true) {
-                nowMs = System.currentTimeMillis()
-                if (nowMs >= focusSession.endsAtMillis) {
-                    onStop()
-                    break
-                }
-                delay(1_000L)
-            }
-        }
-    }
-
-    CamKart(
-        highlighted = isActive,
-        cornerRadius = 18.dp,
-        contentPadding = 16.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        if (isActive) {
-            val remainingMs = (focusSession.endsAtMillis - nowMs).coerceAtLeast(0L)
-            val totalMs = (focusSession.endsAtMillis - focusSession.startedAtMillis).coerceAtLeast(1L)
-            val progress = (1f - (remainingMs.toFloat() / totalMs.toFloat())).coerceIn(0f, 1f)
-            val remMin = (remainingMs / 60_000L).toInt()
-            val remSec = ((remainingMs % 60_000L) / 1_000L).toInt()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    IkonRozeti(
-                        icon = Icons.Outlined.Timer,
-                        tint = Zumrut,
-                        background = ZumrutKapsayici,
-                        size = 40.dp
-                    )
-                    Column {
-                        Text(
-                            text = focusSession.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MetinAna
-                        )
-                        Text(
-                            text = "%02d:%02d kaldı".format(remMin, remSec),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Zumrut
-                        )
-                    }
-                }
-                IkincilButon(
-                    text = "Bitir",
-                    icon = Icons.Outlined.Stop,
-                    accent = false,
-                    height = 36.dp,
-                    onClick = onStop
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(YuzeyKartiYukseltilmis)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress.coerceAtLeast(0.02f))
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Zumrut)
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    IkonRozeti(
-                        icon = Icons.Outlined.Timer,
-                        tint = Zumrut,
-                        background = ZumrutKapsayici,
-                        size = 36.dp
-                    )
-                    Column {
-                        Text(
-                            text = "Hızlı Odak",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontSize = 15.sp,
-                            color = MetinAna
-                        )
-                        Text(
-                            text = if (trackedAppCount > 0) {
-                                "$trackedAppCount kurallı uygulamayı anında kilitle"
-                            } else {
-                                "Seçili kurallı uygulamaları süreli kilitle"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontSize = 12.sp,
-                            color = MetinIkincil
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(25, 45, 60).forEach { mins ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(YuzeyKartiYukseltilmis)
-                            .clickable { onStart(mins) }
-                            .padding(vertical = 9.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PlayArrow,
-                            contentDescription = null,
-                            tint = Zumrut,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "$mins dk",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MetinAna
-                        )
-                    }
-                }
-            }
-        }
-    }
 }

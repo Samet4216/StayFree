@@ -1,59 +1,235 @@
 package com.freetime.app.arayuz.tema
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import com.freetime.app.veri.UygulamaTemasi
 
-// Pure AMOLED Black + Neutral Carbon Gray (Zero Blue Tint) + Modern Forest Green
-val ArkaPlanKoyu = Color(0xFF000000)              // Pure true black
-val ArkaPlanEngel = Color(0xFF000000)      // Pure zen black
-val YuzeyKarti = Color(0xFF111112)         // Pure neutral carbon dark gray
-val YuzeyKartiYukseltilmis = Color(0xFF1A1A1C) // Neutral elevated control gray
-val YuzeyKartiBasili = Color(0xFF232326)
-val AltBarYuzeyi = Color(0xFF09090A)       // Seamless near-black bottom bar
+data class TemaPaleti(
+    val isDark: Boolean,
+    val arkaPlan: Color,
+    val arkaPlanEngel: Color,
+    val yuzeyKarti: Color,
+    val yuzeyKartiYukseltilmis: Color,
+    val yuzeyKartiBasili: Color,
+    val altBarYuzeyi: Color,
+    val inceCerceve: Color,
+    val hafifCerceve: Color,
+    val hafifAyirici: Color,
+    val anaRenk: Color,
+    val koyuRenk: Color,
+    val vurguYuzey: Color,
+    val kapsayici: Color,
+    val cerceve: Color,
+    val vurgu: Color,
+    val ustuYazi: Color,
+    val butonYazi: Color,
+    val metinAna: Color,
+    val metinIkincil: Color,
+    val metinSoluk: Color,
+    val dekorRengi: Color,
+    val dekorIkincil: Color,
+    val cubukDusuk: Color,
+    val cubukOrta: Color,
+    val cubukYuksek: Color,
+    val cubukKritik: Color,
+    val tehlikeYumusak: Color,
+    val tehlikeKapsayici: Color,
+    val uyariKehribar: Color,
+    val uyariKapsayici: Color
+)
 
-val InceCerceve = Color(0xFF1E1E21)      // Neutral whisper border
-val HafifCerceve = Color(0xFF27272A)
-val HafifAyirici = Color(0xFF1C1C1F)
+val DarkHackerPaleti = TemaPaleti(
+    isDark = true,
+    arkaPlan = Color(0xFF030604),
+    arkaPlanEngel = Color(0xFF020403),
+    yuzeyKarti = Color(0xFF0A110D),
+    yuzeyKartiYukseltilmis = Color(0xFF121E17),
+    yuzeyKartiBasili = Color(0xFF1A2B21),
+    altBarYuzeyi = Color(0xFF050A07),
+    inceCerceve = Color(0xFF162C1F),
+    hafifCerceve = Color(0xFF21422E),
+    hafifAyirici = Color(0xFF14251B),
+    anaRenk = Color(0xFF00B84D),
+    koyuRenk = Color(0xFF008F3B),
+    vurguYuzey = Color(0xFF071A0F),
+    kapsayici = Color(0xFF0B2917),
+    cerceve = Color(0xFF18522E),
+    vurgu = Color(0xFF00E676),
+    ustuYazi = Color(0xFF021409),
+    butonYazi = Color(0xFFF0FFF4),
+    metinAna = Color(0xFFE7F5EC),
+    metinIkincil = Color(0xFF80A08D),
+    metinSoluk = Color(0xFF4A6655),
+    dekorRengi = Color(0xFF00E676),
+    dekorIkincil = Color(0xFF00BFA5),
+    cubukDusuk = Color(0xFF00E676),
+    cubukOrta = Color(0xFFD97706),
+    cubukYuksek = Color(0xFFEA580C),
+    cubukKritik = Color(0xFFEF4444),
+    tehlikeYumusak = Color(0xFFEF4444),
+    tehlikeKapsayici = Color(0x22EF4444),
+    uyariKehribar = Color(0xFFF59E0B),
+    uyariKapsayici = Color(0x22F59E0B)
+)
 
-// Pure Modern Green Spectrum (Rich, Crisp, Zero Muddy Teal)
-val OrmanAnaRenk = Color(0xFF16A34A)       // Rich modern emerald-green
-val OrmanKoyu = Color(0xFF15803D)          // Deeper forest green
-val OrmanYuzey = Color(0xFF09180E)       // Ultra-dark black-green tint
-val OrmanKapsayici = Color(0xFF0E2616)     // Clean dark green pill surface
-val OrmanCerceve = Color(0xFF1B4529)        // Subtle forest green hairline
-val OrmanVurgu = Color(0xFF22C55E)        // Clean vibrant-calm green accent
-val OrmanUstuYazi = Color(0xFF031409)     // Deep dark ink on green CTA
+val SafePembePaleti = TemaPaleti(
+    isDark = false,
+    arkaPlan = Color(0xFFFFF5F8),
+    arkaPlanEngel = Color(0xFFFFEEF4),
+    yuzeyKarti = Color(0xFFFFFFFF),
+    yuzeyKartiYukseltilmis = Color(0xFFFDE8F0),
+    yuzeyKartiBasili = Color(0xFFF9D5E3),
+    altBarYuzeyi = Color(0xFFFFF9FB),
+    inceCerceve = Color(0xFFF4D3E0),
+    hafifCerceve = Color(0xFFECBBD0),
+    hafifAyirici = Color(0xFFF6DDE7),
+    anaRenk = Color(0xFFD94B7C),
+    koyuRenk = Color(0xFFC03A68),
+    vurguYuzey = Color(0xFFFFEFF5),
+    kapsayici = Color(0xFFFDE0EB),
+    cerceve = Color(0xFFF3B5CC),
+    vurgu = Color(0xFFD63B72),
+    ustuYazi = Color(0xFFFFFFFF),
+    butonYazi = Color(0xFFFFFFFF),
+    metinAna = Color(0xFF2D1622),
+    metinIkincil = Color(0xFF7B5466),
+    metinSoluk = Color(0xFFA88294),
+    dekorRengi = Color(0xFFEC79A3),
+    dekorIkincil = Color(0xFFF6ADC8),
+    cubukDusuk = Color(0xFFD94B7C),
+    cubukOrta = Color(0xFFE07A5F),
+    cubukYuksek = Color(0xFFE05263),
+    cubukKritik = Color(0xFFC81E4A),
+    tehlikeYumusak = Color(0xFFD92D53),
+    tehlikeKapsayici = Color(0x1CD92D53),
+    uyariKehribar = Color(0xFFD97706),
+    uyariKapsayici = Color(0x1CD97706)
+)
+
+data class VurguSecenegi(
+    val id: String,
+    val ad: String,
+    val renk: Color
+)
+
+val VurguSecenekleri = listOf(
+    VurguSecenegi("ORMAN", "Orman", Color(0xFF00E676)),
+    VurguSecenegi("MAVI", "Okyanus", Color(0xFF38BDF8)),
+    VurguSecenegi("KEHRIBAR", "Altın", Color(0xFFF59E0B)),
+    VurguSecenegi("LAVANTA", "Lavanta", Color(0xFFA78BFA)),
+    VurguSecenegi("MONOKROM", "Saf", Color(0xFFE5E7EB))
+)
+
+private fun applyDarkAccent(base: TemaPaleti, accentId: String): TemaPaleti = when (accentId) {
+    "MAVI" -> base.copy(
+        anaRenk = Color(0xFF0284C7),
+        koyuRenk = Color(0xFF0369A1),
+        vurguYuzey = Color(0xFF071520),
+        kapsayici = Color(0xFF0C2538),
+        cerceve = Color(0xFF1A4B6E),
+        vurgu = Color(0xFF38BDF8),
+        dekorRengi = Color(0xFF38BDF8),
+        cubukDusuk = Color(0xFF38BDF8)
+    )
+    "KEHRIBAR" -> base.copy(
+        anaRenk = Color(0xFFD97706),
+        koyuRenk = Color(0xFFB45309),
+        vurguYuzey = Color(0xFF1B1306),
+        kapsayici = Color(0xFF2E2009),
+        cerceve = Color(0xFF5C3E11),
+        vurgu = Color(0xFFFBBF24),
+        dekorRengi = Color(0xFFFBBF24),
+        cubukDusuk = Color(0xFFF59E0B)
+    )
+    "LAVANTA" -> base.copy(
+        anaRenk = Color(0xFF7C3AED),
+        koyuRenk = Color(0xFF6D28D9),
+        vurguYuzey = Color(0xFF140D22),
+        kapsayici = Color(0xFF22163B),
+        cerceve = Color(0xFF432B73),
+        vurgu = Color(0xFFA78BFA),
+        dekorRengi = Color(0xFFA78BFA),
+        cubukDusuk = Color(0xFFA78BFA)
+    )
+    "MONOKROM" -> base.copy(
+        anaRenk = Color(0xFFD4D4D8),
+        koyuRenk = Color(0xFFA1A1AA),
+        vurguYuzey = Color(0xFF111113),
+        kapsayici = Color(0xFF222226),
+        cerceve = Color(0xFF3F3F46),
+        vurgu = Color(0xFFF4F4F5),
+        butonYazi = Color(0xFF09090B),
+        dekorRengi = Color(0xFFE4E4E7),
+        cubukDusuk = Color(0xFFE4E4E7)
+    )
+    else -> base
+}
+
+object TemaDurumu {
+    var aktifTema by mutableStateOf(UygulamaTemasi.DARK)
+    var aktifVurgu by mutableStateOf("ORMAN")
+    val palet: TemaPaleti
+        get() = when (aktifTema) {
+            UygulamaTemasi.DARK -> applyDarkAccent(DarkHackerPaleti, aktifVurgu)
+            UygulamaTemasi.SAFE -> SafePembePaleti
+        }
+}
+
+// Reactive theme-backed color accessors so every screen adapts seamlessly
+val ArkaPlanKoyu: Color get() = TemaDurumu.palet.arkaPlan
+val ArkaPlanEngel: Color get() = TemaDurumu.palet.arkaPlanEngel
+val YuzeyKarti: Color get() = TemaDurumu.palet.yuzeyKarti
+val YuzeyKartiYukseltilmis: Color get() = TemaDurumu.palet.yuzeyKartiYukseltilmis
+val YuzeyKartiBasili: Color get() = TemaDurumu.palet.yuzeyKartiBasili
+val AltBarYuzeyi: Color get() = TemaDurumu.palet.altBarYuzeyi
+
+val InceCerceve: Color get() = TemaDurumu.palet.inceCerceve
+val HafifCerceve: Color get() = TemaDurumu.palet.hafifCerceve
+val HafifAyirici: Color get() = TemaDurumu.palet.hafifAyirici
+
+val OrmanAnaRenk: Color get() = TemaDurumu.palet.anaRenk
+val OrmanKoyu: Color get() = TemaDurumu.palet.koyuRenk
+val OrmanYuzey: Color get() = TemaDurumu.palet.vurguYuzey
+val OrmanKapsayici: Color get() = TemaDurumu.palet.kapsayici
+val OrmanCerceve: Color get() = TemaDurumu.palet.cerceve
+val OrmanVurgu: Color get() = TemaDurumu.palet.vurgu
+val OrmanUstuYazi: Color get() = TemaDurumu.palet.ustuYazi
+val ButonUstuYazi: Color get() = TemaDurumu.palet.butonYazi
 
 // Aliases for clean usage across screens
-val Zumrut = OrmanVurgu
-val ZumrutKoyu = OrmanAnaRenk
-val ZumrutUstuYazi = OrmanUstuYazi
-val ZumrutKapsayici = OrmanKapsayici
-val ZumrutCerceve = OrmanCerceve
+val Zumrut: Color get() = TemaDurumu.palet.vurgu
+val ZumrutKoyu: Color get() = TemaDurumu.palet.anaRenk
+val ZumrutUstuYazi: Color get() = TemaDurumu.palet.ustuYazi
+val ZumrutKapsayici: Color get() = TemaDurumu.palet.kapsayici
+val ZumrutCerceve: Color get() = TemaDurumu.palet.cerceve
 
-// Refined Usage Bar Spectrum (Cohesive with Black/Gray/Green)
-val CubukDusuk = Color(0xFF22C55E)      // Clean green
-val CubukOrta = Color(0xFFD97706)   // Warm amber
-val CubukYuksek = Color(0xFFEA580C)     // Deep orange
-val CubukKritik = Color(0xFFDC2626) // Crisp matte red
+val CubukDusuk: Color get() = TemaDurumu.palet.cubukDusuk
+val CubukOrta: Color get() = TemaDurumu.palet.cubukOrta
+val CubukYuksek: Color get() = TemaDurumu.palet.cubukYuksek
+val CubukKritik: Color get() = TemaDurumu.palet.cubukKritik
 
-// Neutral Crisp Typography (Zero Blue Tint, Easy on Eyes)
-val MetinAna = Color(0xFFEDEDEE)
-val MetinIkincil = Color(0xFF8E8E93)
-val MetinSoluk = Color(0xFF525257)
+val MetinAna: Color get() = TemaDurumu.palet.metinAna
+val MetinIkincil: Color get() = TemaDurumu.palet.metinIkincil
+val MetinSoluk: Color get() = TemaDurumu.palet.metinSoluk
 
-val TehlikeYumusak = Color(0xFFEF4444)
-val TehlikeKapsayici = Color(0x1FEF4444)
-val UyariKehribar = Color(0xFFF59E0B)
-val UyariKapsayici = Color(0x1FF59E0B)
+val TehlikeYumusak: Color get() = TemaDurumu.palet.tehlikeYumusak
+val TehlikeKapsayici: Color get() = TemaDurumu.palet.tehlikeKapsayici
+val UyariKehribar: Color get() = TemaDurumu.palet.uyariKehribar
+val UyariKapsayici: Color get() = TemaDurumu.palet.uyariKapsayici
 
-// 5-Tier Nadirlik Palette (Refined & Muted for Pure Black Theme)
+val DekorRengi: Color get() = TemaDurumu.palet.dekorRengi
+val DekorIkincil: Color get() = TemaDurumu.palet.dekorIkincil
+
+// 5-Tier Nadirlik Palette
 val NadirlikSiradan = Color(0xFF9CA3AF)
 val NadirlikSiradanArkaPlan = Color(0x1F9CA3AF)
-val NadirlikNadir = Color(0xFF22C55E)
-val NadirlikNadirArkaPlan = Color(0x1F22C55E)
-val NadirlikDestansi = Color(0xFFA78BFA)
-val NadirlikDestansiArkaPlan = Color(0x1FA78BFA)
-val NadirlikEfsanevi = Color(0xFFEAB308)
-val NadirlikEfsaneviArkaPlan = Color(0x1FEAB308)
-val NadirlikMitik = Color(0xFFF43F5E)
-val NadirlikMitikArkaPlan = Color(0x24F43F5E)
+val NadirlikNadir: Color get() = if (TemaDurumu.palet.isDark) Color(0xFF00E676) else Color(0xFF16A34A)
+val NadirlikNadirArkaPlan: Color get() = if (TemaDurumu.palet.isDark) Color(0x1F00E676) else Color(0x1C16A34A)
+val NadirlikDestansi = Color(0xFF9333EA)
+val NadirlikDestansiArkaPlan = Color(0x1F9333EA)
+val NadirlikEfsanevi = Color(0xFFD97706)
+val NadirlikEfsaneviArkaPlan = Color(0x1FD97706)
+val NadirlikMitik = Color(0xFFE11D48)
+val NadirlikMitikArkaPlan = Color(0x24E11D48)

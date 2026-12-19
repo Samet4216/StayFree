@@ -12,7 +12,11 @@ import com.freetime.app.veri.KuralModu
 import com.freetime.app.veri.KuralHedefTuru
 import com.freetime.app.veri.KullanimIstatistikYardimcisi
 import com.freetime.app.arayuz.engel.EngelEkraniAktivitesi
+import com.freetime.app.veri.GorevTuru
+import com.freetime.app.veri.VerimlilikMotoru
+import com.freetime.app.veri.YedeklemeYardimcisi
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.concurrent.Executors
 
 class ErisilebilirlikServisi : AccessibilityService() {
@@ -39,6 +43,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
 
     private val warned80PercentKeys = mutableSetOf<String>()
     private val warnedEmergencySoonKeys = mutableSetOf<String>()
+    private var lastEveningNotifyIso: String? = null
 
     // Dedicated single background thread so UsageStats never blocks UI or scrolling
     private val bgExecutor = Executors.newSingleThreadExecutor()
@@ -135,6 +140,18 @@ class ErisilebilirlikServisi : AccessibilityService() {
             }
         } else if (pkg == "com.instagram.android" && root != null) {
             inAppFeature = detectInstagramFeed(root)
+        } else if ((pkg == "com.facebook.katana" || pkg == "com.facebook.lite") && root != null) {
+            if (detectFacebookReels(root)) {
+                inAppFeature = KuralHedefTuru.IN_APP_FB_REELS
+            }
+        } else if (pkg == "com.snapchat.android" && root != null) {
+            if (detectSnapchatSpotlight(root)) {
+                inAppFeature = KuralHedefTuru.IN_APP_SNAP_SPOTLIGHT
+            }
+        } else if (pkg == "com.twitter.android" && root != null) {
+            if (detectXForYou(root)) {
+                inAppFeature = KuralHedefTuru.IN_APP_X_FOR_YOU
+            }
         }
 
         evaluateAndEnforce(
@@ -167,6 +184,19 @@ class ErisilebilirlikServisi : AccessibilityService() {
         val now = System.currentTimeMillis()
         val repo = VeriDeposu.getInstance(this)
         val state = repo.currentState
+
+        // Aksam 21:00 yoklama ve gunluk verimlilik bildirimi (gunde 1 kez)
+        val todayIso = LocalDate.now().toString()
+        if (LocalTime.now().hour >= VerimlilikMotoru.REVEAL_HOUR && lastEveningNotifyIso != todayIso) {
+            lastEveningNotifyIso = todayIso
+            val pendingManual = state.quests.count {
+                it.dateIso == todayIso && it.type == GorevTuru.CUSTOM_TASK && it.manualAnswer == null && !it.manualCompleted
+            }
+            BildirimYardimcisi.notifyEveningCheckIn(this, pendingManual)
+            bgExecutor.execute {
+                runCatching { YedeklemeYardimcisi.runDailyAutoPackageIfNeeded(this, repo) }
+            }
+        }
 
         if (pkg in chromePackages && activeDomain != null) {
             val elapsed = now - activeDomainStartMs
@@ -244,7 +274,10 @@ class ErisilebilirlikServisi : AccessibilityService() {
         when (decision.targetType) {
             KuralHedefTuru.IN_APP_SHORTS,
             KuralHedefTuru.IN_APP_REELS,
-            KuralHedefTuru.IN_APP_EXPLORE -> performGlobalAction(GLOBAL_ACTION_BACK)
+            KuralHedefTuru.IN_APP_EXPLORE,
+            KuralHedefTuru.IN_APP_FB_REELS,
+            KuralHedefTuru.IN_APP_SNAP_SPOTLIGHT,
+            KuralHedefTuru.IN_APP_X_FOR_YOU -> performGlobalAction(GLOBAL_ACTION_BACK)
             KuralHedefTuru.INCOGNITO -> {
                 // Layer 1: Close via Chrome's official notification PendingIntent if active
                 val closedByNotif = GizliSekmeBildirimDinleyici.closeAllChromeIncognitoTabs()
@@ -429,5 +462,60 @@ class ErisilebilirlikServisi : AccessibilityService() {
             return KuralHedefTuru.IN_APP_EXPLORE
         }
         return null
+    }
+
+    private fun detectFacebookReels(root: AccessibilityNodeInfo): Boolean {
+        val fbReelsIds = listOf(
+            "com.facebook.katana:id/fb_shorts_viewer_container",
+            "com.facebook.katana:id/reels_viewer_container",
+            "com.facebook.katana:id/fb_shorts_video_view",
+            "com.facebook.katana:id/reels_tab_container"
+        )
+        if (fbReelsIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+            return true
+        }
+        // Check active Reels full-screen player indicators
+        val reelsHeader = root.findAccessibilityNodeInfosByText("Reels")
+        if (!reelsHeader.isNullOrEmpty()) {
+            val hasCreateOrShare = !root.findAccessibilityNodeInfosByText("Reel oluştur").isNullOrEmpty() ||
+                !root.findAccessibilityNodeInfosByText("Create reel").isNullOrEmpty() ||
+                hasSelectedNodeWithText(root, listOf("reels"))
+            if (hasCreateOrShare) return true
+        }
+        return false
+    }
+
+    private fun detectSnapchatSpotlight(root: AccessibilityNodeInfo): Boolean {
+        val snapIds = listOf(
+            "com.snapchat.android:id/spotlight_feed_container",
+            "com.snapchat.android:id/spotlight_opera_view",
+            "com.snapchat.android:id/spotlight_page_container"
+        )
+        if (snapIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+            return true
+        }
+        return hasSelectedNodeWithText(root, listOf("spotlight", "öne çıkanlar"))
+    }
+
+    private fun detectXForYou(root: AccessibilityNodeInfo): Boolean {
+        // Detects when X (Twitter) home timeline is on the "Sana özel" / "For you" algorithmic tab
+        return hasSelectedNodeWithText(root, listOf("sana özel", "for you"))
+    }
+
+    private fun hasSelectedNodeWithText(
+        node: AccessibilityNodeInfo?,
+        targets: List<String>,
+        depth: Int = 7
+    ): Boolean {
+        if (node == null || depth < 0) return false
+        val txt = node.text?.toString()?.trim()?.lowercase().orEmpty()
+        val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+        if (node.isSelected && targets.any { t -> txt == t || desc == t || desc.startsWith("$t,") }) {
+            return true
+        }
+        for (i in 0 until node.childCount) {
+            if (hasSelectedNodeWithText(node.getChild(i), targets, depth - 1)) return true
+        }
+        return false
     }
 }

@@ -3,12 +3,15 @@ package com.freetime.app.servis
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.freetime.app.AnaAktivite
 import com.freetime.app.R
 
 object BildirimYardimcisi {
@@ -81,6 +84,37 @@ object BildirimYardimcisi {
             .build()
         runCatching {
             NotificationManagerCompat.from(context).notify(2002, notification)
+        }
+    }
+
+    fun notifyEveningCheckIn(context: Context, pendingManualQuests: Int) {
+        if (!canPost(context)) return
+        ensureChannel(context)
+        val openIntent = Intent(context, AnaAktivite::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            2100,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = "Akşam 21:00 • Günün Verimliliği Hazır"
+        val body = if (pendingManualQuests > 0) {
+            "$pendingManualQuests bireysel görevin onay bekliyor. Bugün yaptın mı?"
+        } else {
+            "Günlük verimlilik puanın açıklandı, görmek için dokun."
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(2100, notification)
         }
     }
 }

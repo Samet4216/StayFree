@@ -1,6 +1,7 @@
 package com.freetime.app.arayuz.ekranlar
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SlowMotionVideo
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -61,6 +66,7 @@ import com.freetime.app.arayuz.bilesenler.YumusakAyirici
 import com.freetime.app.arayuz.tema.Zumrut
 import com.freetime.app.arayuz.tema.ZumrutUstuYazi
 import com.freetime.app.arayuz.tema.OrmanVurgu
+import com.freetime.app.arayuz.tema.OrmanCerceve
 import com.freetime.app.arayuz.tema.OrmanKapsayici
 import com.freetime.app.arayuz.tema.YuzeyKarti
 import com.freetime.app.arayuz.tema.MetinSoluk
@@ -73,6 +79,12 @@ fun KurallarEkrani(
     installedApps: List<YukluUygulamaBilgisi>,
     onOpenDrawer: () -> Unit,
     onToggleIncognito: (Boolean) -> Unit,
+    onToggleShorts: (Boolean) -> Unit,
+    onToggleReels: (Boolean) -> Unit,
+    onToggleExplore: (Boolean) -> Unit,
+    onToggleFbReels: (Boolean) -> Unit,
+    onToggleSnapSpotlight: (Boolean) -> Unit,
+    onToggleXForYou: (Boolean) -> Unit,
     onAddMode: (OzelMod) -> Unit,
     onToggleMode: (String, Boolean) -> Unit,
     onDeleteMode: (String) -> Unit,
@@ -130,9 +142,10 @@ fun KurallarEkrani(
                         }
                     },
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(OrmanKapsayici)
+                        .border(0.7.dp, OrmanCerceve, RoundedCornerShape(12.dp))
                 ) {
                     Icon(Icons.Outlined.Add, contentDescription = "Ekle", tint = OrmanVurgu, modifier = Modifier.size(20.dp))
                 }
@@ -167,6 +180,76 @@ fun KurallarEkrani(
                         checked = state.settings.incognitoBlockEnabled,
                         onCheckedChange = onToggleIncognito
                     )
+                }
+            }
+        }
+
+        // Expandable In-App Feed & Short-Video Blockers Card (all 6 platforms)
+        item {
+            var feedsExpanded by remember { mutableStateOf(false) }
+            val activeFeedsCount = listOf(
+                state.settings.youtubeShortsBlockEnabled,
+                state.settings.instagramReelsBlockEnabled,
+                state.settings.instagramExploreBlockEnabled,
+                state.settings.facebookReelsBlockEnabled,
+                state.settings.snapchatSpotlightBlockEnabled,
+                state.settings.xForYouBlockEnabled
+            ).count { it }
+
+            CamKart(
+                highlighted = activeFeedsCount > 0,
+                cornerRadius = 18.dp,
+                contentPadding = 16.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { feedsExpanded = !feedsExpanded },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.SlowMotionVideo, contentDescription = null, tint = OrmanVurgu, modifier = Modifier.size(22.dp))
+                        Column {
+                            Text("Akış & Kısa Video Engelleri", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
+                            Text(
+                                text = if (activeFeedsCount > 0) "$activeFeedsCount / 6 koruma aktif" else "Shorts, Reels, Spotlight, X Sana Özel",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 12.sp,
+                                color = if (activeFeedsCount > 0) OrmanVurgu else MetinIkincil
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (feedsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = null,
+                        tint = MetinIkincil
+                    )
+                }
+
+                AnimatedVisibility(visible = feedsExpanded) {
+                    Column(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        YumusakAyirici()
+                        FeedRuleRow("YouTube Shorts", "Normal videolar açık, Shorts engelli", state.settings.youtubeShortsBlockEnabled, onToggleShorts)
+                        YumusakAyirici()
+                        FeedRuleRow("Instagram Reels", "Reels akışına girince geri çıkar", state.settings.instagramReelsBlockEnabled, onToggleReels)
+                        YumusakAyirici()
+                        FeedRuleRow("Instagram Keşfet", "Keşfet akışını engelle", state.settings.instagramExploreBlockEnabled, onToggleExplore)
+                        YumusakAyirici()
+                        FeedRuleRow("Facebook Reels", "Facebook kısa video akışını engelle", state.settings.facebookReelsBlockEnabled, onToggleFbReels)
+                        YumusakAyirici()
+                        FeedRuleRow("Snapchat Spotlight", "Spotlight akışını otomatik engelle", state.settings.snapchatSpotlightBlockEnabled, onToggleSnapSpotlight)
+                        YumusakAyirici()
+                        FeedRuleRow("X (Twitter) \"Sana Özel\"", "Algoritmik Sana Özel akışını engelle", state.settings.xForYouBlockEnabled, onToggleXForYou)
+                    }
                 }
             }
         }
@@ -210,12 +293,15 @@ fun KurallarEkrani(
                                     color = if (hasApps) MetinIkincil else OrmanVurgu
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 YesilAnahtar(checked = mode.active, onCheckedChange = { onToggleMode(mode.id, it) })
-                                IconButton(onClick = { editingMode = mode }) {
+                                IconButton(onClick = { editingMode = mode }, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Outlined.Edit, contentDescription = "Düzenle", tint = MetinIkincil, modifier = Modifier.size(18.dp))
                                 }
-                                IconButton(onClick = { onDeleteMode(mode.id) }) {
+                                IconButton(onClick = { onDeleteMode(mode.id) }, modifier = Modifier.size(34.dp)) {
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "Sil", tint = MetinSoluk, modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -352,12 +438,15 @@ fun KurallarEkrani(
                                         color = MetinIkincil
                                     )
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
                                     YesilAnahtar(checked = group.enabled, onCheckedChange = { onToggleGroup(group.id, it) })
-                                    IconButton(onClick = { editingGroup = group }) {
+                                    IconButton(onClick = { editingGroup = group }, modifier = Modifier.size(34.dp)) {
                                         Icon(Icons.Outlined.Edit, contentDescription = "Düzenle", tint = MetinIkincil, modifier = Modifier.size(18.dp))
                                     }
-                                    IconButton(onClick = { onDeleteGroup(group.id) }) {
+                                    IconButton(onClick = { onDeleteGroup(group.id) }, modifier = Modifier.size(34.dp)) {
                                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Sil", tint = MetinSoluk, modifier = Modifier.size(18.dp))
                                     }
                                 }
@@ -693,4 +782,24 @@ private fun AddAppGroupDialog(
             TextButton(onClick = onDismiss) { Text("İptal", color = MetinIkincil) }
         }
     )
+}
+
+@Composable
+private fun FeedRuleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontSize = 14.sp, color = MetinAna)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+        }
+        YesilAnahtar(checked = checked, onCheckedChange = onCheckedChange)
+    }
 }

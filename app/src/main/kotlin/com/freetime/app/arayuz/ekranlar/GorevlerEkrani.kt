@@ -1,6 +1,7 @@
 package com.freetime.app.arayuz.ekranlar
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,12 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -37,6 +41,26 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import com.freetime.app.arayuz.bilesenler.PuanHalkasi
+import com.freetime.app.arayuz.bilesenler.kullanimCubuguRengi
+import com.freetime.app.arayuz.tema.InceCerceve
+import com.freetime.app.arayuz.tema.UyariKehribar
+import com.freetime.app.arayuz.tema.Zumrut
+import com.freetime.app.arayuz.tema.ZumrutKapsayici
+import com.freetime.app.veri.AralikKullanimRaporu
+import com.freetime.app.veri.EngelAksiyonu
+import com.freetime.app.veri.GunVerimlilikSonucu
+import com.freetime.app.veri.KuralHedefTuru
+import com.freetime.app.veri.UygulamaKullanimIstatistigi
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -141,8 +165,9 @@ fun GorevlerEkrani(
     }
 
     val todayTotalMin = remember(todayUsageMap) { todayUsageMap.values.sum() }
+    val appLabelsByPkg = remember(installedApps) { installedApps.associate { it.packageName to it.appName } }
 
-    val summary = remember(state, todayUsageMap, todayResisted, todayEmergencies, todayUnlocks, allPermissionsGranted) {
+    val summary = remember(state, todayUsageMap, pastAvgMap, pastAvgTotal, todayResisted, todayEmergencies, todayUnlocks, allPermissionsGranted, appLabelsByPkg) {
         VerimlilikMotoru.evaluate(
             state = state,
             todayIso = todayIso,
@@ -152,7 +177,9 @@ fun GorevlerEkrani(
             todayResistedCount = todayResisted,
             todayEmergencyCount = todayEmergencies,
             todayUnlocks = todayUnlocks,
-            allPermissionsGranted = allPermissionsGranted
+            allPermissionsGranted = allPermissionsGranted,
+            past7DayAvgByPkg = pastAvgMap,
+            appLabelsByPkg = appLabelsByPkg
         )
     }
 
@@ -160,7 +187,17 @@ fun GorevlerEkrani(
     var showBadgesPage by remember { mutableStateOf(initialOpenBadges) }
     var showGoalSheet by remember { mutableStateOf(initialOpenGoals) }
     var showMathBreakdown by remember { mutableStateOf(false) }
-    var activeSectionTab by remember { mutableIntStateOf(0) } // 0 = Görevlerim, 1 = Günün 5'lisi
+    var activeSectionTab by remember { mutableIntStateOf(0) } // 0 = Görevlerim, 1 = Takvim, 2 = Günün 5'lisi
+    var selectedCalendarMonth by remember { mutableStateOf(YearMonth.from(today)) }
+    var selectedCalendarDate by remember { mutableStateOf<LocalDate?>(null) }
+    var dismissedEveningPrompt by remember { mutableStateOf(false) }
+
+    val pendingEveningQuests = remember(summary.evaluatedTodayQuests, summary.isScoreRevealed) {
+        if (!summary.isScoreRevealed) emptyList()
+        else summary.evaluatedTodayQuests.filter {
+            it.quest.type == GorevTuru.CUSTOM_TASK && it.quest.manualAnswer == null && !it.quest.manualCompleted
+        }
+    }
 
     LaunchedEffect(initialOpenBadges) {
         if (initialOpenBadges) {
@@ -212,19 +249,23 @@ fun GorevlerEkrani(
                     Text("Görevler", style = MaterialTheme.typography.headlineSmall, color = MetinAna)
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     IkincilButon(
                         text = if (state.userGoals.isConfigured) "Hedefim" else "Hedef Gir",
                         accent = !state.userGoals.isConfigured,
-                        height = 36.dp,
+                        height = 40.dp,
                         onClick = { showGoalSheet = true }
                     )
                     IconButton(
                         onClick = { showAddQuestDialog = true },
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(OrmanKapsayici)
+                            .border(0.7.dp, OrmanCerceve, RoundedCornerShape(12.dp))
                     ) {
                         Icon(Icons.Outlined.Add, contentDescription = "Görev Ekle", tint = OrmanVurgu, modifier = Modifier.size(20.dp))
                     }
@@ -232,7 +273,7 @@ fun GorevlerEkrani(
             }
         }
 
-        // Clean Editorial Efficiency Summary (Single Calm Card — No Double Green Wall!)
+        // Clean Editorial Efficiency Summary (Point-based 0..1000, reveals at 21:00)
         item {
             CamKart(highlighted = false, cornerRadius = 20.dp, contentPadding = 18.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -240,56 +281,83 @@ fun GorevlerEkrani(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         BolumBasligi("GÜNÜN VERİMİ")
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        if (summary.isScoreRevealed) {
                             Text(
-                                text = "%${summary.efficiencyScore}",
-                                fontSize = 40.sp,
+                                text = summary.efficiencyLabel,
+                                fontSize = 22.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-1.2).sp,
+                                letterSpacing = (-0.5).sp,
                                 color = MetinAna
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${summary.breakdown.goalMultiplier}x",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = OrmanVurgu,
-                                modifier = Modifier.padding(bottom = 7.dp)
+                                text = "Seviye ${summary.level} • +${summary.todayEarnedXp} XP • ${summary.breakdown.goalMultiplier}x",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 12.sp,
+                                color = MetinIkincil
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = null,
+                                    tint = OrmanVurgu,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Hesaplanıyor",
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.5).sp,
+                                    color = MetinAna
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val remH = summary.minutesUntilReveal / 60
+                            val remM = summary.minutesUntilReveal % 60
+                            val remStr = if (remH > 0) "${remH}s ${remM}dk kaldı" else "${remM}dk kaldı"
+                            Text(
+                                text = "21:00'de açıklanacak • $remStr",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 12.sp,
+                                color = MetinIkincil
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Seviye ${summary.level} • ${summary.xpInCurrentLevel}/${summary.xpPerLevel} XP",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MetinSoluk
                             )
                         }
-                        Text(
-                            text = summary.efficiencyLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MetinIkincil
-                        )
                     }
 
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "Seviye ${summary.level}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MetinAna
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "+${summary.todayEarnedXp} XP bugün",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = OrmanVurgu
-                        )
-                        Text(
-                            text = "${summary.xpInCurrentLevel} / ${summary.xpPerLevel} XP",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MetinSoluk
-                        )
-                    }
+                    PuanHalkasi(
+                        points = summary.efficiencyScore,
+                        revealed = summary.isScoreRevealed,
+                        size = 86.dp,
+                        strokeWidth = 6.5.dp
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                if (summary.breakdown.topWatchedApps.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val topNames = summary.breakdown.topWatchedApps.joinToString(", ") { it.appName }
+                    Text(
+                        text = "Önceki verilerden takip edilen: $topNames",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MetinSoluk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -333,7 +401,7 @@ fun GorevlerEkrani(
                     ) {
                         Icon(Icons.Outlined.Calculate, contentDescription = null, tint = MetinIkincil, modifier = Modifier.size(14.dp))
                         Text(
-                            text = if (showMathBreakdown) "Gizle" else "Puan Detayı",
+                            text = if (showMathBreakdown) "Gizle" else "Puan Kriterleri",
                             style = MaterialTheme.typography.labelSmall,
                             color = MetinIkincil
                         )
@@ -346,27 +414,60 @@ fun GorevlerEkrani(
                         modifier = Modifier.padding(top = 14.dp)
                     ) {
                         YumusakAyirici()
+                        if (!summary.isScoreRevealed) {
+                            Text(
+                                text = "Gün içi tahmini kriterler — kesin puan akşam 21:00'de açıklanır.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MetinSoluk
+                            )
+                        }
                         Spacer(modifier = Modifier.height(2.dp))
                         MathScoreRow(
-                            label = "Günlük Ekran Hedefi (${summary.breakdown.dailyGoalMinutes} dk)",
-                            score = summary.breakdown.screenGoalScore,
-                            max = 35
+                            label = "Yasaklı Uygulamalar & Dürtü Disiplini",
+                            score = summary.breakdown.blockedAppScore,
+                            max = 300
                         )
                         MathScoreRow(
-                            label = "Önceki 7 Gün Trendi (ort. ${summary.breakdown.past7DayAvgMinutes} dk)",
-                            score = summary.breakdown.trendScore,
-                            max = 20
+                            label = "Ortalamadan Düşük Kullanım (ort. ${summary.breakdown.past7DayAvgMinutes} dk)",
+                            score = summary.breakdown.belowAverageScore,
+                            max = 300
                         )
                         MathScoreRow(
-                            label = "Uygulama Bazlı Kullanım Uyumu",
-                            score = summary.breakdown.appUsageScore,
-                            max = 25
+                            label = "Çok Bakılan Uygulamaları Azaltma",
+                            score = summary.breakdown.topAppsReductionScore,
+                            max = 300
                         )
                         MathScoreRow(
-                            label = "Görevler, Ekran Açma & İrade",
-                            score = summary.breakdown.disciplineScore,
-                            max = 20
+                            label = "Tamamlanan Bireysel Görevler",
+                            score = summary.breakdown.questScore,
+                            max = 100
                         )
+                        if (summary.breakdown.topWatchedApps.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            summary.breakdown.topWatchedApps.forEach { app ->
+                                val diffText = if (app.reductionPercent >= 0) {
+                                    "%${app.reductionPercent} daha az"
+                                } else {
+                                    "%${-app.reductionPercent} daha fazla"
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "• ${app.appName} (ort. ${app.pastAvgMinutes} dk → ${app.todayMinutes} dk)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MetinIkincil
+                                    )
+                                    Text(
+                                        text = diffText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (app.reductionPercent >= 0) OrmanVurgu else TehlikeYumusak
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -399,11 +500,12 @@ fun GorevlerEkrani(
             }
         }
 
-        // Clean Segmented Switcher: Görevlerim | Günün 5'lisi
+        // Clean Segmented Switcher: Görevlerim | Takvim | Günün 5'lisi
         item {
             ParcaliSecici(
                 options = listOf(
-                    "Görevlerim (${summary.evaluatedTodayQuests.size})",
+                    "Görevler (${summary.evaluatedTodayQuests.size})",
+                    "Takvim",
                     "Günün 5'lisi"
                 ),
                 selectedIndex = activeSectionTab,
@@ -412,11 +514,38 @@ fun GorevlerEkrani(
         }
 
         if (activeSectionTab == 0) {
+            if (pendingEveningQuests.isNotEmpty()) {
+                item {
+                    CamKart(highlighted = true, cornerRadius = 18.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Akşam 21:00 Yoklaması", style = MaterialTheme.typography.titleMedium, color = MetinAna)
+                                Text(
+                                    text = "${pendingEveningQuests.size} bireysel görevin onayını bekliyor",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontSize = 12.sp,
+                                    color = MetinIkincil
+                                )
+                            }
+                            IkincilButon(
+                                text = "Yanıtla",
+                                accent = true,
+                                height = 36.dp,
+                                onClick = { dismissedEveningPrompt = false }
+                            )
+                        }
+                    }
+                }
+            }
             if (summary.evaluatedTodayQuests.isEmpty()) {
                 item {
                     CamKart(contentPadding = 18.dp, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Bugün henüz görev eklemedin. Sağ üstteki '+' butonundan özel görev ekleyebilir veya 'Günün 5'lisi' sekmesinden hazır meydan okuma alabilirsin.",
+                            text = "Bugün henüz görev eklemedin. Sağ üstteki '+' butonundan bireysel görev ekleyebilir veya 'Günün 5'lisi' sekmesinden meydan okuma alabilirsin.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MetinIkincil
                         )
@@ -428,9 +557,10 @@ fun GorevlerEkrani(
                         summary.evaluatedTodayQuests.forEachIndexed { idx, item ->
                             QuestRow(
                                 item = item,
-                                onToggleCustom = {
+                                isEveningRevealTime = summary.isScoreRevealed,
+                                onAnswerCustom = { done ->
                                     if (item.quest.type == GorevTuru.CUSTOM_TASK) {
-                                        onToggleCustomQuest(item.quest.id, !item.quest.manualCompleted)
+                                        onToggleCustomQuest(item.quest.id, done)
                                     }
                                 },
                                 onDelete = { onDeleteQuest(item.quest.id) }
@@ -441,6 +571,31 @@ fun GorevlerEkrani(
                         }
                     }
                 }
+            }
+        } else if (activeSectionTab == 1) {
+            item {
+                VerimlilikTakvimiKarti(
+                    month = selectedCalendarMonth,
+                    today = today,
+                    state = state,
+                    pastAvgTotal = pastAvgTotal,
+                    pastAvgMap = pastAvgMap,
+                    appLabelsByPkg = appLabelsByPkg,
+                    isTodayRevealed = summary.isScoreRevealed,
+                    onChangeMonth = { selectedCalendarMonth = it },
+                    onSelectDate = { selectedCalendarDate = it }
+                )
+            }
+            item {
+                OdakIsiHaritasiKarti(
+                    today = today,
+                    state = state,
+                    pastAvgTotal = pastAvgTotal,
+                    pastAvgMap = pastAvgMap,
+                    appLabelsByPkg = appLabelsByPkg,
+                    isTodayRevealed = summary.isScoreRevealed,
+                    onSelectDate = { selectedCalendarDate = it }
+                )
             }
         } else {
             val templates = VerimlilikMotoru.dailyRandomChallenges(todayIso)
@@ -463,6 +618,20 @@ fun GorevlerEkrani(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     RarityTag(rarity = tpl.rarity)
+                                    val modeTag = if (tpl.type == GorevTuru.CUSTOM_TASK) "21:00 Onaylı" else "Otomatik"
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(YuzeyKartiYukseltilmis)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = modeTag,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MetinIkincil
+                                        )
+                                    }
                                     Text(
                                         text = "${tpl.multiplier}x • +$xp XP",
                                         fontSize = 11.sp,
@@ -501,6 +670,71 @@ fun GorevlerEkrani(
                 }
             }
         }
+    }
+
+    if (pendingEveningQuests.isNotEmpty() && !dismissedEveningPrompt) {
+        val currentQ = pendingEveningQuests.first()
+        AlertDialog(
+            onDismissRequest = { dismissedEveningPrompt = true },
+            containerColor = YuzeyKarti,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("Akşam 21:00 Görev Yoklaması", color = MetinAna) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Sabah aldığın bu görevi bugün gerçekleştirdin mi?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MetinIkincil
+                    )
+                    CamKart(cornerRadius = 14.dp, contentPadding = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = currentQ.quest.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MetinAna
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Ödül: +${currentQ.potentialXp} XP • ${currentQ.quest.difficultyMultiplier}x",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = OrmanVurgu
+                        )
+                    }
+                    if (pendingEveningQuests.size > 1) {
+                        Text(
+                            text = "Bekleyen ${pendingEveningQuests.size} görevden 1. soru",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MetinSoluk
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                AnaVurguButonu(
+                    text = "Yaptım",
+                    height = 42.dp,
+                    onClick = { onToggleCustomQuest(currentQ.quest.id, true) }
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { onToggleCustomQuest(currentQ.quest.id, false) }) {
+                    Text("Yapamadım", color = TehlikeYumusak)
+                }
+            }
+        )
+    }
+
+    val activeCalDate = selectedCalendarDate
+    if (activeCalDate != null) {
+        GunDetaySheet(
+            date = activeCalDate,
+            today = today,
+            state = state,
+            pastAvgTotal = pastAvgTotal,
+            pastAvgMap = pastAvgMap,
+            appLabelsByPkg = appLabelsByPkg,
+            isTodayRevealed = summary.isScoreRevealed,
+            onDismiss = { selectedCalendarDate = null }
+        )
     }
 
     if (showAddQuestDialog) {
@@ -746,78 +980,127 @@ private fun RarityTag(rarity: Nadirlik) {
 @Composable
 private fun QuestRow(
     item: DegerlendirilmisGorev,
-    onToggleCustom: () -> Unit,
+    isEveningRevealTime: Boolean,
+    onAnswerCustom: (Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
     val isOk = item.status == GorevDurumu.COMPLETED
+    val isInProgress = item.status == GorevDurumu.IN_PROGRESS
     val isManual = item.quest.type == GorevTuru.CUSTOM_TASK
+    val awaitingEveningAnswer = isManual && isInProgress && isEveningRevealTime
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = isManual, onClick = onToggleCustom)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Icon(
-            imageVector = when {
-                isOk -> Icons.Outlined.CheckCircle
-                isManual -> Icons.Outlined.RadioButtonUnchecked
-                else -> Icons.Outlined.Cancel
-            },
-            contentDescription = null,
-            tint = when {
-                isOk -> OrmanVurgu
-                isManual -> MetinSoluk
-                else -> TehlikeYumusak
-            },
-            modifier = Modifier.size(24.dp)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = when {
+                    isOk -> Icons.Outlined.CheckCircle
+                    isInProgress -> Icons.Outlined.Schedule
+                    else -> Icons.Outlined.Cancel
+                },
+                contentDescription = null,
+                tint = when {
+                    isOk -> OrmanVurgu
+                    isInProgress -> UyariKehribar
+                    else -> TehlikeYumusak
+                },
+                modifier = Modifier.size(24.dp)
+            )
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(item.quest.title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
-            val statusSub = when (item.quest.type) {
-                GorevTuru.NO_OPEN -> if (isOk) "Bugün hiç girmedin • Korunuyor" else "Bugün ${item.currentMinutes} dk girdin • Bozuldu"
-                GorevTuru.UNDER_LIMIT -> "Bugün ${item.currentMinutes} / ${item.quest.targetMinutes} dk"
-                GorevTuru.TOTAL_SCREEN_UNDER -> "Toplam ${item.currentMinutes} / ${item.quest.targetMinutes} dk"
-                GorevTuru.CUSTOM_TASK -> if (isOk) "Tamamlandı" else "Tamamlamak için dokun"
+            Column(modifier = Modifier.weight(1f)) {
+                Text(item.quest.title, style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
+                val statusSub = when (item.quest.type) {
+                    GorevTuru.NO_OPEN -> when (item.status) {
+                        GorevDurumu.COMPLETED -> "Otomatik onaylandı • Bugün hiç girmedin"
+                        GorevDurumu.IN_PROGRESS -> "Otomatik takip • 21:00'de kesinleşir"
+                        GorevDurumu.FAILED -> "Otomatik tespit • Bugün ${item.currentMinutes} dk girdin"
+                    }
+                    GorevTuru.UNDER_LIMIT -> when (item.status) {
+                        GorevDurumu.COMPLETED -> "Otomatik onaylandı (${item.currentMinutes} / ${item.quest.targetMinutes} dk)"
+                        GorevDurumu.IN_PROGRESS -> "Otomatik takip (${item.currentMinutes} / ${item.quest.targetMinutes} dk) • 21:00"
+                        GorevDurumu.FAILED -> "Limit aşıldı (${item.currentMinutes} / ${item.quest.targetMinutes} dk)"
+                    }
+                    GorevTuru.TOTAL_SCREEN_UNDER -> when (item.status) {
+                        GorevDurumu.COMPLETED -> "Otomatik onaylandı (${item.currentMinutes} / ${item.quest.targetMinutes} dk)"
+                        GorevDurumu.IN_PROGRESS -> "Otomatik takip (${item.currentMinutes} / ${item.quest.targetMinutes} dk) • 21:00"
+                        GorevDurumu.FAILED -> "Limit aşıldı (${item.currentMinutes} / ${item.quest.targetMinutes} dk)"
+                    }
+                    GorevTuru.CUSTOM_TASK -> when (item.status) {
+                        GorevDurumu.COMPLETED -> "Yaptım olarak onaylandı"
+                        GorevDurumu.FAILED -> "Yapılamadı olarak işaretlendi"
+                        GorevDurumu.IN_PROGRESS -> if (isEveningRevealTime) {
+                            "Akşam yoklaması açık — bugün yaptın mı?"
+                        } else {
+                            "Akşam 21:00'de yapıp yapmadığın sorulacak"
+                        }
+                    }
+                }
+                Text(statusSub, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RarityTag(rarity = item.rarity)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(YuzeyKartiYukseltilmis)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (isManual) "21:00 Onaylı" else "Otomatik",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MetinIkincil
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(OrmanKapsayici)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "+${item.potentialXp} XP",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isOk) OrmanVurgu else MetinSoluk
+                        )
+                    }
+                }
             }
-            Text(statusSub, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RarityTag(rarity = item.rarity)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(OrmanKapsayici)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "${item.quest.difficultyMultiplier}x",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = OrmanVurgu
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(YuzeyKartiYukseltilmis)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "+${item.potentialXp} XP",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isOk) OrmanVurgu else MetinSoluk
-                    )
-                }
+
+            IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Sil", tint = MetinSoluk, modifier = Modifier.size(18.dp))
             }
         }
 
-        IconButton(onClick = onDelete) {
-            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Sil", tint = MetinSoluk, modifier = Modifier.size(18.dp))
+        if (awaitingEveningAnswer) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                IkincilButon(
+                    text = "Yaptım",
+                    accent = true,
+                    height = 36.dp,
+                    onClick = { onAnswerCustom(true) },
+                    modifier = Modifier.weight(1f)
+                )
+                IkincilButon(
+                    text = "Yapamadım",
+                    accent = false,
+                    height = 36.dp,
+                    onClick = { onAnswerCustom(false) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -1192,4 +1475,613 @@ private fun AddQuestDialog(
             TextButton(onClick = onDismiss) { Text("İptal", color = MetinIkincil) }
         }
     )
+}
+
+@Composable
+private fun VerimlilikTakvimiKarti(
+    month: YearMonth,
+    today: LocalDate,
+    state: UygulamaDurumu,
+    pastAvgTotal: Double,
+    pastAvgMap: Map<String, Double>,
+    appLabelsByPkg: Map<String, String>,
+    isTodayRevealed: Boolean,
+    onChangeMonth: (YearMonth) -> Unit,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val context = LocalContext.current
+    var dayScores by remember(month) { mutableStateOf<Map<LocalDate, Int>>(emptyMap()) }
+    var loading by remember(month) { mutableStateOf(true) }
+
+    LaunchedEffect(month, state.events.size, state.rules.size, pastAvgTotal) {
+        loading = true
+        val computed = withContext(Dispatchers.IO) {
+            val map = mutableMapOf<LocalDate, Int>()
+            val zone = ZoneId.systemDefault()
+            val lastDay = minOf(month.atEndOfMonth(), today)
+            var d = month.atDay(1)
+            while (!d.isAfter(lastDay)) {
+                val report = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
+                val dayUsageMin = report.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
+                val totalMin = (report.totalMillis / 60_000L).toInt()
+                val dayEvents = state.events.filter {
+                    Instant.ofEpochMilli(it.timestampMillis).atZone(zone).toLocalDate() == d
+                }
+                val resisted = dayEvents.count { it.actionTaken == EngelAksiyonu.EXITED }
+                val emergencies = dayEvents.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED }
+                val incog = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO }
+                if (totalMin > 0 || dayEvents.isNotEmpty()) {
+                    val res = VerimlilikMotoru.evaluateDayScore(
+                        state = state,
+                        dayUsageMinutesByPkg = dayUsageMin,
+                        dayTotalMinutes = totalMin,
+                        past7DayAvgTotalMinutes = pastAvgTotal,
+                        past7DayAvgByPkg = pastAvgMap,
+                        appLabelsByPkg = appLabelsByPkg,
+                        dayResistedCount = resisted,
+                        dayEmergencyCount = emergencies,
+                        dayIncognitoBlocked = incog
+                    )
+                    map[d] = res.points
+                }
+                d = d.plusDays(1)
+            }
+            map
+        }
+        dayScores = computed
+        loading = false
+    }
+
+    val monthNameTr = when (month.monthValue) {
+        1 -> "Ocak"
+        2 -> "Şubat"
+        3 -> "Mart"
+        4 -> "Nisan"
+        5 -> "Mayıs"
+        6 -> "Haziran"
+        7 -> "Temmuz"
+        8 -> "Ağustos"
+        9 -> "Eylül"
+        10 -> "Ekim"
+        11 -> "Kasım"
+        else -> "Aralık"
+    }
+    val canGoNext = month.isBefore(YearMonth.from(today))
+
+    CamKart(cornerRadius = 20.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = { onChangeMonth(month.minusMonths(1)) },
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(YuzeyKartiYukseltilmis)
+            ) {
+                Icon(Icons.Outlined.ChevronLeft, contentDescription = "Önceki ay", tint = MetinAna, modifier = Modifier.size(18.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$monthNameTr ${month.year}", style = MaterialTheme.typography.titleMedium, color = MetinAna)
+                Text(
+                    text = if (loading) "Günler yükleniyor..." else "Detay ve saatlik grafik için güne dokun",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MetinSoluk
+                )
+            }
+            IconButton(
+                enabled = canGoNext,
+                onClick = { onChangeMonth(month.plusMonths(1)) },
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(YuzeyKartiYukseltilmis)
+            ) {
+                Icon(
+                    Icons.Outlined.ChevronRight,
+                    contentDescription = "Sonraki ay",
+                    tint = if (canGoNext) MetinAna else MetinSoluk.copy(alpha = 0.25f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Day-of-week header
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz").forEach { dow ->
+                Text(
+                    text = dow,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MetinSoluk,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        val firstDayOfWeek = month.atDay(1).dayOfWeek.value // 1=Mon..7=Sun
+        val daysInMonth = month.lengthOfMonth()
+        val leadingEmpty = firstDayOfWeek - 1
+        val totalCells = ((leadingEmpty + daysInMonth + 6) / 7) * 7
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (row in 0 until (totalCells / 7)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    for (col in 0 until 7) {
+                        val cellIdx = row * 7 + col
+                        val dayNum = cellIdx - leadingEmpty + 1
+                        if (dayNum !in 1..daysInMonth) {
+                            Spacer(modifier = Modifier.weight(1f).aspectRatio(0.92f))
+                        } else {
+                            val date = month.atDay(dayNum)
+                            val isFuture = date.isAfter(today)
+                            val isToday = date == today
+                            val score = dayScores[date]
+                            val showScore = score != null && (!isToday || isTodayRevealed)
+                            val cellBg = when {
+                                isFuture -> YuzeyKarti
+                                showScore && score!! >= 700 -> OrmanKapsayici
+                                showScore && score!! >= 450 -> UyariKehribar.copy(alpha = 0.16f)
+                                showScore -> TehlikeYumusak.copy(alpha = 0.16f)
+                                else -> YuzeyKartiYukseltilmis
+                            }
+                            val scoreColor = when {
+                                showScore && score!! >= 700 -> OrmanVurgu
+                                showScore && score!! >= 450 -> UyariKehribar
+                                showScore -> TehlikeYumusak
+                                else -> MetinSoluk
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(0.92f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(cellBg)
+                                    .then(
+                                        if (isToday) Modifier.border(1.dp, OrmanVurgu, RoundedCornerShape(10.dp))
+                                        else Modifier.border(0.5.dp, InceCerceve, RoundedCornerShape(10.dp))
+                                    )
+                                    .clickable(enabled = !isFuture) { onSelectDate(date) }
+                                    .padding(vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "$dayNum",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isFuture) MetinSoluk.copy(alpha = 0.35f) else MetinAna
+                                )
+                                Text(
+                                    text = when {
+                                        isFuture -> ""
+                                        isToday && !isTodayRevealed -> "21:00"
+                                        showScore -> "$score"
+                                        else -> "—"
+                                    },
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isToday && !isTodayRevealed) OrmanVurgu else scoreColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TakvimLejant(color = OrmanVurgu, label = "700+ İyi")
+            TakvimLejant(color = UyariKehribar, label = "450-699 Orta")
+            TakvimLejant(color = TehlikeYumusak, label = "<450 Zorlu")
+        }
+    }
+}
+
+@Composable
+private fun TakvimLejant(color: androidx.compose.ui.graphics.Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(label, fontSize = 11.sp, color = MetinSoluk)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GunDetaySheet(
+    date: LocalDate,
+    today: LocalDate,
+    state: UygulamaDurumu,
+    pastAvgTotal: Double,
+    pastAvgMap: Map<String, Double>,
+    appLabelsByPkg: Map<String, String>,
+    isTodayRevealed: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val isToday = date == today
+    val canShowScore = !isToday || isTodayRevealed
+
+    var report by remember(date) { mutableStateOf<AralikKullanimRaporu?>(null) }
+    var dayScore by remember(date) { mutableStateOf<GunVerimlilikSonucu?>(null) }
+    var selectedHour by remember(date) { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(date) {
+        withContext(Dispatchers.IO) {
+            val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, date, date)
+            val zone = ZoneId.systemDefault()
+            val dayEvents = state.events.filter {
+                Instant.ofEpochMilli(it.timestampMillis).atZone(zone).toLocalDate() == date
+            }
+            val dayUsageMin = rep.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
+            val totalMin = (rep.totalMillis / 60_000L).toInt()
+            val res = VerimlilikMotoru.evaluateDayScore(
+                state = state,
+                dayUsageMinutesByPkg = dayUsageMin,
+                dayTotalMinutes = totalMin,
+                past7DayAvgTotalMinutes = pastAvgTotal,
+                past7DayAvgByPkg = pastAvgMap,
+                appLabelsByPkg = appLabelsByPkg,
+                dayResistedCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EXITED },
+                dayEmergencyCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED },
+                dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO }
+            )
+            report = rep
+            dayScore = res
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = YuzeyKarti,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            val dateHeader = KullanimIstatistikYardimcisi.formatTurkishDateHeader(date, today)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(dateHeader, style = MaterialTheme.typography.headlineSmall, color = MetinAna)
+                    val rep = report
+                    if (rep != null) {
+                        Text(
+                            text = "Toplam ${KullanimIstatistikYardimcisi.formatDuration(rep.totalMillis)} • ${rep.unlockCount} ekran açma",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MetinIkincil
+                        )
+                    }
+                }
+                val sc = dayScore
+                if (sc != null) {
+                    PuanHalkasi(
+                        points = sc.points,
+                        revealed = canShowScore,
+                        size = 76.dp,
+                        strokeWidth = 6.dp
+                    )
+                }
+            }
+
+            val rep = report
+            val sc = dayScore
+            if (rep == null || sc == null) {
+                Text("Günlük veriler yükleniyor...", style = MaterialTheme.typography.bodyMedium, color = MetinIkincil)
+            } else {
+                if (canShowScore) {
+                    CamKart(cornerRadius = 16.dp, contentPadding = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "${sc.label} (${sc.points} / 1000 Puan)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MetinAna
+                            )
+                            MathScoreRow("Yasaklı Uygulamalar & Disiplin", sc.breakdown.blockedAppScore, 300)
+                            MathScoreRow("Ortalamadan Düşük Kullanım", sc.breakdown.belowAverageScore, 300)
+                            MathScoreRow("Çok Bakılanları Azaltma", sc.breakdown.topAppsReductionScore, 300)
+                        }
+                    }
+                }
+
+                // Ayni Ana Ekrandaki interaktif 24 saatlik grafik!
+                CamKart(cornerRadius = 18.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+                    SaatlikKullanimGrafigi(
+                        points = rep.hourlyPoints,
+                        selectedHour = selectedHour,
+                        onSelectHour = { h -> selectedHour = if (selectedHour == h) null else h }
+                    )
+                }
+
+                val activeHour = selectedHour
+                if (activeHour != null) {
+                    val hourApps = rep.appsByHour[activeHour].orEmpty()
+                    val nextHour = (activeHour + 1) % 24
+                    BolumBasligi("%02d:00 - %02d:00 ARASI KULLANIM".format(activeHour, nextHour))
+                    if (hourApps.isEmpty()) {
+                        Text("Bu saat aralığında kullanım yok.", style = MaterialTheme.typography.bodyMedium, color = MetinSoluk)
+                    } else {
+                        val hTotal = hourApps.sumOf { it.totalMillis }.coerceAtLeast(1L)
+                        CamKart(cornerRadius = 16.dp, contentPadding = 0.dp, modifier = Modifier.fillMaxWidth()) {
+                            hourApps.forEachIndexed { idx, app ->
+                                TakvimUygulamaSatiri(app = app, totalMs = hTotal)
+                                if (idx < hourApps.lastIndex) {
+                                    YumusakAyirici(modifier = Modifier.padding(horizontal = 14.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                BolumBasligi("GÜNÜN UYGULAMALARI (${rep.apps.size})")
+                if (rep.apps.isEmpty()) {
+                    Text("Bu gün için kayıtlı uygulama kullanımı yok.", style = MaterialTheme.typography.bodyMedium, color = MetinSoluk)
+                } else {
+                    val totalSafe = rep.totalMillis.coerceAtLeast(1L)
+                    CamKart(cornerRadius = 16.dp, contentPadding = 0.dp, modifier = Modifier.fillMaxWidth()) {
+                        rep.apps.forEachIndexed { idx, app ->
+                            TakvimUygulamaSatiri(app = app, totalMs = totalSafe)
+                            if (idx < rep.apps.lastIndex) {
+                                YumusakAyirici(modifier = Modifier.padding(horizontal = 14.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun TakvimUygulamaSatiri(
+    app: UygulamaKullanimIstatistigi,
+    totalMs: Long
+) {
+    val context = LocalContext.current
+    val iconBitmap by produceState<ImageBitmap?>(
+        initialValue = KullanimIstatistikYardimcisi.getCachedIcon(app.packageName),
+        key1 = app.packageName
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                KullanimIstatistikYardimcisi.loadAppIconImageBitmap(context, app.packageName, 76)
+            }
+        }
+    }
+    val pct = ((app.totalMillis.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f))
+    val pctInt = (pct * 100f).roundToInt()
+    val barColor = kullanimCubuguRengi(pct)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap!!,
+                contentDescription = app.appName,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+            )
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(ZumrutKapsayici)
+            ) {
+                Text(
+                    text = app.appName.take(1).uppercase(),
+                    fontWeight = FontWeight.Bold,
+                    color = Zumrut
+                )
+            }
+        }
+
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = app.appName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MetinAna,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${KullanimIstatistikYardimcisi.formatDuration(app.totalMillis)} • %$pctInt",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MetinIkincil
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(YuzeyKartiYukseltilmis)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(pct.coerceAtLeast(0.03f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(barColor)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Son 12 haftalik (84 gun) odak isi haritasi (GitHub katki grafigi tarzi).
+ */
+@Composable
+private fun OdakIsiHaritasiKarti(
+    today: LocalDate,
+    state: UygulamaDurumu,
+    pastAvgTotal: Double,
+    pastAvgMap: Map<String, Double>,
+    appLabelsByPkg: Map<String, String>,
+    isTodayRevealed: Boolean,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var heatmapScores by remember { mutableStateOf<Map<LocalDate, Int>>(emptyMap()) }
+
+    LaunchedEffect(today, state.events.size, state.rules.size, pastAvgTotal) {
+        val scores = withContext(Dispatchers.IO) {
+            val map = mutableMapOf<LocalDate, Int>()
+            val zone = ZoneId.systemDefault()
+            // Son 84 gunu tara
+            var d = today.minusDays(83)
+            while (!d.isAfter(today)) {
+                val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
+                val totalMin = (rep.totalMillis / 60_000L).toInt()
+                val dayEvents = state.events.filter {
+                    Instant.ofEpochMilli(it.timestampMillis).atZone(zone).toLocalDate() == d
+                }
+                if (totalMin > 0 || dayEvents.isNotEmpty()) {
+                    val dayUsageMin = rep.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
+                    val res = VerimlilikMotoru.evaluateDayScore(
+                        state = state,
+                        dayUsageMinutesByPkg = dayUsageMin,
+                        dayTotalMinutes = totalMin,
+                        past7DayAvgTotalMinutes = pastAvgTotal,
+                        past7DayAvgByPkg = pastAvgMap,
+                        appLabelsByPkg = appLabelsByPkg,
+                        dayResistedCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EXITED },
+                        dayEmergencyCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED },
+                        dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO }
+                    )
+                    map[d] = res.points
+                }
+                d = d.plusDays(1)
+            }
+            map
+        }
+        heatmapScores = scores
+    }
+
+    // 12 hafta x 7 gun grid (en soldan en saga kronolojik)
+    val startMonday = today.minusWeeks(11).minusDays((today.dayOfWeek.value - 1).toLong())
+
+    CamKart(cornerRadius = 20.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text("Son 12 Hafta Odak Haritası", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
+                Text("Kareye dokunarak o günü incele", style = MaterialTheme.typography.labelSmall, color = MetinSoluk)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text("Az", fontSize = 10.sp, color = MetinSoluk)
+                listOf(0.15f, 0.35f, 0.65f, 1.0f).forEach { alpha ->
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(OrmanVurgu.copy(alpha = alpha))
+                    )
+                }
+                Text("Çok", fontSize = 10.sp, color = MetinSoluk)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            for (week in 0 until 12) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (dayIdx in 0 until 7) {
+                        val date = startMonday.plusDays((week * 7 + dayIdx).toLong())
+                        val isFuture = date.isAfter(today)
+                        val isToday = date == today
+                        val score = heatmapScores[date]
+                        val showScore = score != null && (!isToday || isTodayRevealed)
+                        val color = when {
+                            isFuture -> YuzeyKarti
+                            !showScore -> YuzeyKartiYukseltilmis
+                            score >= 800 -> OrmanVurgu
+                            score >= 600 -> OrmanVurgu.copy(alpha = 0.68f)
+                            score >= 400 -> OrmanVurgu.copy(alpha = 0.38f)
+                            else -> OrmanVurgu.copy(alpha = 0.18f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(color)
+                                .then(
+                                    if (isToday) Modifier.border(0.8.dp, OrmanVurgu, RoundedCornerShape(3.dp))
+                                    else Modifier
+                                )
+                                .clickable(enabled = !isFuture) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectDate(date)
+                                }
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

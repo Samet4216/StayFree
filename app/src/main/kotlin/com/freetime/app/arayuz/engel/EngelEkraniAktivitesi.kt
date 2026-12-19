@@ -14,6 +14,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -53,12 +59,14 @@ import com.freetime.app.veri.EngelKarari
 import com.freetime.app.veri.EngelOlayi
 import com.freetime.app.veri.VeriDeposu
 import com.freetime.app.veri.KuralHedefTuru
+import com.freetime.app.veri.UygulamaTemasi
 import com.freetime.app.servis.ErisilebilirlikServisi
 import com.freetime.app.servis.GizliSekmeBildirimDinleyici
 import com.freetime.app.arayuz.bilesenler.CamKart
 import com.freetime.app.arayuz.bilesenler.HapEtiket
 import com.freetime.app.arayuz.bilesenler.IkincilButon
 import com.freetime.app.arayuz.bilesenler.AnaVurguButonu
+import com.freetime.app.arayuz.bilesenler.TemaArkaPlanDekoru
 import com.freetime.app.arayuz.tema.ArkaPlanEngel
 import com.freetime.app.arayuz.tema.HafifCerceve
 import com.freetime.app.arayuz.tema.Zumrut
@@ -92,6 +100,11 @@ class EngelEkraniAktivitesi : ComponentActivity() {
 
         val repo = VeriDeposu.getInstance(this)
         val settings = repo.currentState.settings
+        val isDarkTheme = settings.theme == UygulamaTemasi.DARK
+        enableEdgeToEdge(
+            statusBarStyle = if (isDarkTheme) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+            navigationBarStyle = if (isDarkTheme) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        )
         val usedEmergenciesToday = repo.getTodayEmergencyCount()
         val remainingEmergencies = (settings.emergencyDailyLimit - usedEmergenciesToday).coerceAtLeast(0)
 
@@ -151,33 +164,36 @@ class EngelEkraniAktivitesi : ComponentActivity() {
         })
 
         setContent {
-            FreeTimeTemasi(darkTheme = true) {
-                InterventionScreen(
-                    displayName = displayName,
-                    reasonSubtitle = reasonSubtitle,
-                    messageBody = messageBody,
-                    todayAttempts = todayAttempts,
-                    allowEmergency = allowEmergency,
-                    remainingEmergencies = remainingEmergencies,
-                    waitSeconds = settings.emergencyWaitSeconds,
-                    defaultMinutes = settings.emergencyDefaultMinutes,
-                    requireReason = settings.requireEmergencyReason,
-                    isPreview = isPreview,
-                    onExitClick = { exitToHome() },
-                    onEmergencyConfirm = { durationMin, reason ->
-                        if (!isPreview) {
-                            repo.grantTemporaryUnlock(
-                                targetKey = targetKey,
-                                targetType = targetType,
-                                targetValue = targetValue,
-                                displayName = displayName,
-                                durationMinutes = durationMin,
-                                reason = reason
-                            )
+            FreeTimeTemasi(theme = settings.theme) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    InterventionScreen(
+                        displayName = displayName,
+                        reasonSubtitle = reasonSubtitle,
+                        messageBody = messageBody,
+                        todayAttempts = todayAttempts,
+                        allowEmergency = allowEmergency,
+                        remainingEmergencies = remainingEmergencies,
+                        waitSeconds = settings.emergencyWaitSeconds,
+                        defaultMinutes = settings.emergencyDefaultMinutes,
+                        requireReason = settings.requireEmergencyReason,
+                        isPreview = isPreview,
+                        onExitClick = { exitToHome() },
+                        onEmergencyConfirm = { durationMin, reason ->
+                            if (!isPreview) {
+                                repo.grantTemporaryUnlock(
+                                    targetKey = targetKey,
+                                    targetType = targetType,
+                                    targetValue = targetValue,
+                                    displayName = displayName,
+                                    durationMinutes = durationMin,
+                                    reason = reason
+                                )
+                            }
+                            finish()
                         }
-                        finish()
-                    }
-                )
+                    )
+                    TemaArkaPlanDekoru()
+                }
             }
         }
     }
@@ -241,12 +257,25 @@ private fun InterventionScreen(
         }
     }
 
+    val breatheTransition = rememberInfiniteTransition(label = "zen_nefes")
+    val glowAlpha by breatheTransition.animateFloat(
+        initialValue = 0.06f,
+        targetValue = 0.17f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "zen_hale"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(ArkaPlanEngel)
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A1412), ArkaPlanEngel, ArkaPlanEngel)
+                Brush.radialGradient(
+                    colors = listOf(Zumrut.copy(alpha = glowAlpha), Color.Transparent),
+                    radius = 780f
                 )
             )
             .padding(horizontal = 28.dp, vertical = 56.dp)
@@ -286,20 +315,29 @@ private fun InterventionScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(horizontal = 8.dp)
             ) {
+                Text(
+                    text = "“",
+                    fontSize = 46.sp,
+                    lineHeight = 40.sp,
+                    fontWeight = FontWeight.Light,
+                    color = Zumrut.copy(alpha = 0.65f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = messageBody,
+                    color = MetinAna,
+                    fontSize = 25.sp,
+                    lineHeight = 36.sp,
+                    letterSpacing = (-0.3).sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(22.dp))
                 Box(
                     modifier = Modifier
                         .width(42.dp)
                         .height(3.dp)
-                        .background(Zumrut, RoundedCornerShape(2.dp))
-                )
-                Spacer(modifier = Modifier.height(28.dp))
-                Text(
-                    text = messageBody,
-                    color = MetinAna,
-                    fontSize = 24.sp,
-                    lineHeight = 35.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center
+                        .background(Zumrut.copy(alpha = 0.7f), RoundedCornerShape(2.dp))
                 )
             }
 

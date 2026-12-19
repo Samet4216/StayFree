@@ -95,12 +95,15 @@ object KuralDegerlendirici {
             }
         }
 
-        // 3. In-App Feature blocking (YouTube Shorts, Instagram Reels, Instagram Explore)
+        // 3. In-App Feature blocking (YouTube Shorts, Instagram Reels/Explore, Facebook Reels, Snapchat Spotlight, X For You)
         if (input.inAppFeature != null) {
             val enabled = when (input.inAppFeature) {
                 KuralHedefTuru.IN_APP_SHORTS -> state.settings.youtubeShortsBlockEnabled
                 KuralHedefTuru.IN_APP_REELS -> state.settings.instagramReelsBlockEnabled
                 KuralHedefTuru.IN_APP_EXPLORE -> state.settings.instagramExploreBlockEnabled
+                KuralHedefTuru.IN_APP_FB_REELS -> state.settings.facebookReelsBlockEnabled
+                KuralHedefTuru.IN_APP_SNAP_SPOTLIGHT -> state.settings.snapchatSpotlightBlockEnabled
+                KuralHedefTuru.IN_APP_X_FOR_YOU -> state.settings.xForYouBlockEnabled
                 else -> false
             }
             if (enabled) {
@@ -110,6 +113,9 @@ object KuralDegerlendirici {
                         KuralHedefTuru.IN_APP_SHORTS -> "YouTube Shorts"
                         KuralHedefTuru.IN_APP_REELS -> "Instagram Reels"
                         KuralHedefTuru.IN_APP_EXPLORE -> "Instagram Keşfet"
+                        KuralHedefTuru.IN_APP_FB_REELS -> "Facebook Reels"
+                        KuralHedefTuru.IN_APP_SNAP_SPOTLIGHT -> "Snapchat Spotlight"
+                        KuralHedefTuru.IN_APP_X_FOR_YOU -> "X (Twitter) Sana Özel"
                         else -> "Uygulama İçi Akış"
                     }
                     val appCustomMsg = state.rules.find {
