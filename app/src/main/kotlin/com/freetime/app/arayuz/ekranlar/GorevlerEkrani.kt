@@ -1563,12 +1563,19 @@ private fun VerimlilikTakvimiKarti(
             ) {
                 Icon(Icons.Outlined.ChevronLeft, contentDescription = "Önceki ay", tint = MetinAna, modifier = Modifier.size(18.dp))
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text("$monthNameTr ${month.year}", style = MaterialTheme.typography.titleMedium, color = MetinAna)
                 Text(
-                    text = if (loading) "Günler yükleniyor..." else "Detay ve saatlik grafik için güne dokun",
+                    text = if (loading) "Günler yükleniyor..." else "Detay için güne dokun",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MetinSoluk
+                    color = MetinSoluk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             IconButton(
@@ -1628,19 +1635,13 @@ private fun VerimlilikTakvimiKarti(
                             val isToday = date == today
                             val score = dayScores[date]
                             val showScore = score != null && (!isToday || isTodayRevealed)
+                            val tierColor = if (showScore && score != null) gunPuanRengi(score) else MetinSoluk
                             val cellBg = when {
                                 isFuture -> YuzeyKarti
-                                showScore && score!! >= 700 -> OrmanKapsayici
-                                showScore && score!! >= 450 -> UyariKehribar.copy(alpha = 0.16f)
-                                showScore -> TehlikeYumusak.copy(alpha = 0.16f)
+                                showScore && score != null -> tierColor.copy(alpha = 0.20f)
                                 else -> YuzeyKartiYukseltilmis
                             }
-                            val scoreColor = when {
-                                showScore && score!! >= 700 -> OrmanVurgu
-                                showScore && score!! >= 450 -> UyariKehribar
-                                showScore -> TehlikeYumusak
-                                else -> MetinSoluk
-                            }
+                            val scoreColor = if (showScore && score != null) tierColor else MetinSoluk
 
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1684,14 +1685,24 @@ private fun VerimlilikTakvimiKarti(
         Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            TakvimLejant(color = SuperGunMavisi, label = "850+ Süper")
             TakvimLejant(color = OrmanVurgu, label = "700+ İyi")
-            TakvimLejant(color = UyariKehribar, label = "450-699 Orta")
+            TakvimLejant(color = UyariKehribar, label = "450+ Orta")
             TakvimLejant(color = TehlikeYumusak, label = "<450 Zorlu")
         }
     }
+}
+
+private val SuperGunMavisi = androidx.compose.ui.graphics.Color(0xFF38BDF8)
+
+private fun gunPuanRengi(score: Int): androidx.compose.ui.graphics.Color = when {
+    score >= 850 -> SuperGunMavisi
+    score >= 700 -> OrmanVurgu
+    score >= 450 -> UyariKehribar
+    else -> TehlikeYumusak
 }
 
 @Composable
@@ -2013,30 +2024,9 @@ private fun OdakIsiHaritasiKarti(
     val startMonday = today.minusWeeks(11).minusDays((today.dayOfWeek.value - 1).toLong())
 
     CamKart(cornerRadius = 20.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("Son 12 Hafta Odak Haritası", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
-                Text("Kareye dokunarak o günü incele", style = MaterialTheme.typography.labelSmall, color = MetinSoluk)
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text("Az", fontSize = 10.sp, color = MetinSoluk)
-                listOf(0.15f, 0.35f, 0.65f, 1.0f).forEach { alpha ->
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(OrmanVurgu.copy(alpha = alpha))
-                    )
-                }
-                Text("Çok", fontSize = 10.sp, color = MetinSoluk)
-            }
+        Column {
+            Text("Son 12 Hafta Odak Haritası", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
+            Text("Kareye dokunarak o günü incele", style = MaterialTheme.typography.labelSmall, color = MetinSoluk)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -2058,11 +2048,8 @@ private fun OdakIsiHaritasiKarti(
                         val showScore = score != null && (!isToday || isTodayRevealed)
                         val color = when {
                             isFuture -> YuzeyKarti
-                            !showScore -> YuzeyKartiYukseltilmis
-                            score >= 800 -> OrmanVurgu
-                            score >= 600 -> OrmanVurgu.copy(alpha = 0.68f)
-                            score >= 400 -> OrmanVurgu.copy(alpha = 0.38f)
-                            else -> OrmanVurgu.copy(alpha = 0.18f)
+                            !showScore || score == null -> YuzeyKartiYukseltilmis
+                            else -> gunPuanRengi(score).copy(alpha = 0.85f)
                         }
                         Box(
                             modifier = Modifier
@@ -2082,6 +2069,18 @@ private fun OdakIsiHaritasiKarti(
                     }
                 }
             }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TakvimLejant(color = SuperGunMavisi, label = "850+ Süper")
+            TakvimLejant(color = OrmanVurgu, label = "700+ İyi")
+            TakvimLejant(color = UyariKehribar, label = "450+ Orta")
+            TakvimLejant(color = TehlikeYumusak, label = "<450 Zorlu")
         }
     }
 }

@@ -79,7 +79,6 @@ import com.freetime.app.arayuz.bilesenler.YumusakAyirici
 import com.freetime.app.arayuz.tema.Zumrut
 import com.freetime.app.arayuz.tema.OrmanVurgu
 import com.freetime.app.arayuz.tema.OrmanKapsayici
-import com.freetime.app.arayuz.tema.VurguSecenekleri
 import com.freetime.app.arayuz.tema.YuzeyKarti
 import com.freetime.app.arayuz.tema.MetinSoluk
 import com.freetime.app.arayuz.tema.MetinAna
@@ -147,58 +146,6 @@ fun AyarlarEkrani(
                     Icon(Icons.Outlined.Menu, contentDescription = "Menü", tint = MetinAna, modifier = Modifier.size(20.dp))
                 }
                 Text("Ayarlar", style = MaterialTheme.typography.headlineSmall, color = MetinAna)
-            }
-        }
-
-        // Görünüm & Vurgu Rengi Seçici
-        item {
-            BolumBasligi("GÖRÜNÜM VE VURGU RENGİ", modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-        }
-
-        item {
-            CamKart(cornerRadius = 18.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    VurguSecenekleri.forEach { secenek ->
-                        val secili = settings.accentTheme == secenek.id
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onUpdateSettings { it.copy(accentTheme = secenek.id) } }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(secenek.renk.copy(alpha = if (secili) 0.25f else 0.10f))
-                                    .border(
-                                        width = if (secili) 2.dp else 0.8.dp,
-                                        color = if (secili) secenek.renk else secenek.renk.copy(alpha = 0.35f),
-                                        shape = CircleShape
-                                    )
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(secenek.renk)
-                                )
-                            }
-                            Text(
-                                text = secenek.ad,
-                                fontSize = 11.sp,
-                                color = if (secili) MetinAna else MetinSoluk
-                            )
-                        }
-                    }
-                }
             }
         }
 
