@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">FreeTime</string>
+    <string name="accessibility_service_label">FreeTime Koruma Servisi</string>
+    <string name="accessibility_service_description">Seçtiğin yasaklı uygulamaları, Chrome sitelerini, gizli sekmeleri ve Shorts/Reels akışlarını %100 çevrimdışı olarak cihazında engellemek için kullanılır.</string>
+    <string name="notification_listener_label">FreeTime Gizli Sekme Koruması</string>
+</resources>
