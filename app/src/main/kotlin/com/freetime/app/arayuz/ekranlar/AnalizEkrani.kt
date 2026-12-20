@@ -256,7 +256,7 @@ fun AnalizEkrani(
                 val thisMin = ((thisWeekAppMs[pkg] ?: 0L) / 60_000L).toInt()
                 val lastMin = ((lastWeekAppMs[pkg] ?: 0L) / 60_000L).toInt()
                 val delta = thisMin - lastMin
-                if (abs(delta) < 10) return@mapNotNull null
+                if (abs(delta) < 5) return@mapNotNull null
                 val pctChange = if (lastMin >= 5) {
                     ((delta.toDouble() / lastMin.toDouble()) * 100.0).roundToInt()
                 } else null
@@ -272,11 +272,11 @@ fun AnalizEkrani(
             val reducedAddictions = appChanges
                 .filter { it.deltaMinutes < 0 }
                 .sortedBy { it.deltaMinutes }
-                .take(3)
+                .take(5)
             val gainedAddictions = appChanges
                 .filter { it.deltaMinutes > 0 }
                 .sortedByDescending { it.deltaMinutes }
-                .take(3)
+                .take(5)
 
             val thisWeekStart = thisWeekDays.first().date
             val thisWeekEnd = thisWeekDays.last().date
@@ -537,66 +537,152 @@ fun AnalizEkrani(
                             }
                         }
 
+                        if (hasLastWeek) {
+                            val dailyDiffMin = absDeltaMin / 7
+                            val monthlyProjMin = absDeltaMin * 4
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(YuzeyKarti)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text("Günlük Ortalama Fark", fontSize = 10.sp, color = MetinSoluk, maxLines = 1)
+                                    Text(
+                                        text = "${if (isSaved) "-" else "+"}${formatMinShort(dailyDiffMin)} / gün",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSaved) OrmanVurgu else TehlikeYumusak
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(YuzeyKarti)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text("Aylık Projeksiyon", fontSize = 10.sp, color = MetinSoluk, maxLines = 1)
+                                    Text(
+                                        text = "${if (isSaved) "+" else "-"}${formatMinShort(monthlyProjMin)} / ay",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSaved) OrmanVurgu else TehlikeYumusak
+                                    )
+                                }
+                            }
+                        }
+
                         if (hasLastWeek && (card.reducedAddictions.isNotEmpty() || card.gainedAddictions.isNotEmpty())) {
                             YumusakAyirici()
                             if (card.reducedAddictions.isNotEmpty()) {
+                                val totalReducedMin = card.reducedAddictions.sumOf { abs(it.deltaMinutes) }
                                 Text(
-                                    text = "Azaltılan Bağımlılıklar",
+                                    text = "AZALTILAN BAĞIMLILIKLAR (Toplam -${formatMinShort(totalReducedMin)})",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = OrmanVurgu
                                 )
                                 card.reducedAddictions.forEach { item ->
-                                    val pctTxt = item.changePercent?.let { " (%${abs(it)} azaldı)" }.orEmpty()
+                                    val pctTxt = item.changePercent?.let { " • -%${abs(it)}" }.orEmpty()
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(YuzeyKarti)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = item.appName,
-                                            fontSize = 12.sp,
-                                            color = MetinAna,
-                                            maxLines = 1,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = "-${formatMinShort(abs(item.deltaMinutes))}$pctTxt",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = OrmanVurgu
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.appName,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MetinAna,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${formatMinShort(item.lastWeekMinutes)} → ${formatMinShort(item.thisWeekMinutes)}",
+                                                fontSize = 10.sp,
+                                                color = MetinSoluk
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(OrmanKapsayici)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "-${formatMinShort(abs(item.deltaMinutes))}$pctTxt",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = OrmanVurgu
+                                            )
+                                        }
                                     }
                                 }
                             }
                             if (card.gainedAddictions.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
+                                val totalGainedMin = card.gainedAddictions.sumOf { it.deltaMinutes }
                                 Text(
-                                    text = "Artan / Kazanılan Bağımlılıklar",
+                                    text = "ARTAN / YENİ KAZANILAN BAĞIMLILIKLAR (Toplam +${formatMinShort(totalGainedMin)})",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = TehlikeYumusak
                                 )
                                 card.gainedAddictions.forEach { item ->
-                                    val pctTxt = item.changePercent?.let { " (+%$it arttı)" }.orEmpty()
+                                    val pctTxt = when {
+                                        item.lastWeekMinutes == 0 -> " • Yeni!"
+                                        item.changePercent != null -> " • +%${item.changePercent}"
+                                        else -> ""
+                                    }
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(YuzeyKarti)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = item.appName,
-                                            fontSize = 12.sp,
-                                            color = MetinAna,
-                                            maxLines = 1,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = "+${formatMinShort(item.deltaMinutes)}$pctTxt",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TehlikeYumusak
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.appName,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MetinAna,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${formatMinShort(item.lastWeekMinutes)} → ${formatMinShort(item.thisWeekMinutes)}",
+                                                fontSize = 10.sp,
+                                                color = MetinSoluk
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(TehlikeKapsayici)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "+${formatMinShort(item.deltaMinutes)}$pctTxt",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TehlikeYumusak
+                                            )
+                                        }
                                     }
                                 }
                             }

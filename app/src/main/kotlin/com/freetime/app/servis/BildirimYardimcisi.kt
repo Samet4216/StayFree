@@ -117,4 +117,30 @@ object BildirimYardimcisi {
             NotificationManagerCompat.from(context).notify(2100, notification)
         }
     }
+
+    fun notifyLaterBoxEveningReview(context: Context, todayCount: Int) {
+        if (todayCount <= 0 || !canPost(context)) return
+        ensureChannel(context)
+        val openIntent = Intent(context, AnaAktivite::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_later_box", true)
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            2101,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Akşam 21:00 • Sonra Bak Mesajlarını Kontrol Et")
+            .setContentText("Bugün park ettiğin $todayCount mesaj var. Hangisine hâlâ ihtiyacın var kontrol et!")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching {
+            NotificationManagerCompat.from(context).notify(2101, notification)
+        }
+    }
 }

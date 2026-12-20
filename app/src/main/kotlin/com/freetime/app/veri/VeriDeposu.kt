@@ -272,6 +272,28 @@ class VeriDeposu private constructor(context: Context) {
         }
     }
 
+    fun addLaterBoxNote(note: SonraBakNotu) {
+        update { st ->
+            st.copy(laterBox = (listOf(note) + st.laterBox).take(1000))
+        }
+    }
+
+    fun markLaterBoxNote(noteId: String, neededLater: Boolean?) {
+        update { st ->
+            st.copy(
+                laterBox = st.laterBox.map {
+                    if (it.id == noteId) it.copy(neededLater = neededLater) else it
+                }
+            )
+        }
+    }
+
+    fun deleteLaterBoxNote(noteId: String) {
+        update { st ->
+            st.copy(laterBox = st.laterBox.filterNot { it.id == noteId })
+        }
+    }
+
     fun addQuest(quest: GunlukGorev) {
         update { st ->
             st.copy(quests = listOf(quest) + st.quests)

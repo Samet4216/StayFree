@@ -222,6 +222,10 @@ class ErisilebilirlikServisi : AccessibilityService() {
                 it.dateIso == todayIso && it.type == GorevTuru.CUSTOM_TASK && it.manualAnswer == null && !it.manualCompleted
             }
             BildirimYardimcisi.notifyEveningCheckIn(this, pendingManual)
+            val todayLaterCount = state.laterBox.count { it.dateIso == todayIso }
+            if (todayLaterCount > 0) {
+                BildirimYardimcisi.notifyLaterBoxEveningReview(this, todayLaterCount)
+            }
             bgExecutor.execute {
                 runCatching { YedeklemeYardimcisi.runDailyAutoPackageIfNeeded(this, repo) }
             }

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
@@ -95,6 +96,7 @@ import com.freetime.app.arayuz.bilesenler.YumusakAyirici
 import com.freetime.app.arayuz.ekranlar.AnaEkran
 import com.freetime.app.arayuz.ekranlar.AnalizEkrani
 import com.freetime.app.arayuz.ekranlar.NotlarEkrani
+import com.freetime.app.arayuz.ekranlar.SonraBakEkrani
 import com.freetime.app.arayuz.ekranlar.GorevlerEkrani
 import com.freetime.app.arayuz.ekranlar.KurallarEkrani
 import com.freetime.app.arayuz.ekranlar.AyarlarEkrani
@@ -128,8 +130,10 @@ class AnaAktivite : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         )
+        val openLaterBoxInitially = intent?.getBooleanExtra("open_later_box", false) == true
         setContent {
             UygulamaKoku(
+                initialOpenLaterBox = openLaterBoxInitially,
                 onThemeChanged = { isDark ->
                     enableEdgeToEdge(
                         statusBarStyle = if (isDark) {
@@ -150,13 +154,17 @@ class AnaAktivite : ComponentActivity() {
 }
 
 @Composable
-private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
+private fun UygulamaKoku(
+    initialOpenLaterBox: Boolean = false,
+    onThemeChanged: (Boolean) -> Unit = {}
+) {
     val context = LocalContext.current
     val repo = remember { VeriDeposu.getInstance(context) }
     val state by repo.state.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showNotesScreen by rememberSaveable { mutableStateOf(false) }
     var showAnalysisScreen by rememberSaveable { mutableStateOf(false) }
+    var showLaterBoxScreen by rememberSaveable { mutableStateOf(initialOpenLaterBox) }
     var openBadgesDirectly by remember { mutableStateOf(false) }
     var openGoalsDirectly by remember { mutableStateOf(false) }
 
@@ -240,15 +248,16 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
                 closeDrawer()
             }
 
-            BackHandler(enabled = (showNotesScreen || showAnalysisScreen) && drawerProgress.value <= 0.1f) {
+            BackHandler(enabled = (showNotesScreen || showAnalysisScreen || showLaterBoxScreen) && drawerProgress.value <= 0.1f) {
                 showNotesScreen = false
                 showAnalysisScreen = false
+                showLaterBoxScreen = false
             }
 
             Scaffold(
                 containerColor = Color.Transparent,
                 bottomBar = {
-                    if (!showNotesScreen && !showAnalysisScreen) {
+                    if (!showNotesScreen && !showAnalysisScreen && !showLaterBoxScreen) {
                         AltGezinmeCubugu(
                             selectedIndex = selectedTab,
                             onSelect = { selectedTab = it }
@@ -267,6 +276,15 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
                             onBack = { showNotesScreen = false },
                             onAddNote = { repo.addNote(it) },
                             onDeleteNote = { repo.deleteNote(it) }
+                        )
+                    } else if (showLaterBoxScreen) {
+                        SonraBakEkrani(
+                            state = state,
+                            installedApps = installedApps,
+                            onBack = { showLaterBoxScreen = false },
+                            onAddLaterNote = { repo.addLaterBoxNote(it) },
+                            onMarkLaterNote = { id, needed -> repo.markLaterBoxNote(id, needed) },
+                            onDeleteLaterNote = { repo.deleteLaterBoxNote(it) }
                         )
                     } else if (showAnalysisScreen) {
                         AnalizEkrani(
@@ -412,25 +430,37 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
                             )
                         }
                 ) {
+                    val todayIso = java.time.LocalDate.now().toString()
                     TamEkranMenuIcerigi(
                         notesCount = state.notes.size,
+                        todayLaterCount = state.laterBox.count { it.dateIso == todayIso },
                         activeRulesCount = state.rules.count { it.enabled } + state.modes.count { it.active },
                         showNotesSelected = showNotesScreen,
+                        showLaterBoxSelected = showLaterBoxScreen,
                         showAnalysisSelected = showAnalysisScreen,
                         selectedTab = selectedTab,
                         onClose = { closeDrawer() },
                         onOpenNotes = {
                             showAnalysisScreen = false
+                            showLaterBoxScreen = false
                             showNotesScreen = true
+                            closeDrawer()
+                        },
+                        onOpenLaterBox = {
+                            showNotesScreen = false
+                            showAnalysisScreen = false
+                            showLaterBoxScreen = true
                             closeDrawer()
                         },
                         onOpenAnalysis = {
                             showNotesScreen = false
+                            showLaterBoxScreen = false
                             showAnalysisScreen = true
                             closeDrawer()
                         },
                         onOpenBadges = {
                             showNotesScreen = false
+                            showLaterBoxScreen = false
                             showAnalysisScreen = false
                             selectedTab = GezinmeSekmesi.QUESTS.ordinal
                             openBadgesDirectly = true
@@ -438,6 +468,7 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
                         },
                         onSelectTab = { idx ->
                             showNotesScreen = false
+                            showLaterBoxScreen = false
                             showAnalysisScreen = false
                             selectedTab = idx
                             closeDrawer()
@@ -452,12 +483,15 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
 @Composable
 private fun TamEkranMenuIcerigi(
     notesCount: Int,
+    todayLaterCount: Int,
     activeRulesCount: Int,
     showNotesSelected: Boolean,
+    showLaterBoxSelected: Boolean,
     showAnalysisSelected: Boolean,
     selectedTab: Int,
     onClose: () -> Unit,
     onOpenNotes: () -> Unit,
+    onOpenLaterBox: () -> Unit,
     onOpenAnalysis: () -> Unit,
     onOpenBadges: () -> Unit,
     onSelectTab: (Int) -> Unit
@@ -552,6 +586,33 @@ private fun TamEkranMenuIcerigi(
                         fontSize = 12.sp,
                         color = MetinIkincil
                     )
+                }
+            }
+
+            // Sonra Bak Kutusu card in Hamburger Menu
+            CamKart(
+                highlighted = showLaterBoxSelected,
+                cornerRadius = 20.dp,
+                contentPadding = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenLaterBox)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    IkonRozeti(icon = Icons.Outlined.Inbox, tint = OrmanVurgu, background = OrmanKapsayici, size = 40.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Sonra Bak Kutusu", style = MaterialTheme.typography.titleMedium, color = MetinAna)
+                        Text(
+                            text = if (todayLaterCount > 0) "Bugün $todayLaterCount mesaj park edildi • 21:00" else "Dürtüyü park et, akşam 21:00'de incele",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp,
+                            color = MetinIkincil
+                        )
+                    }
                 }
             }
 

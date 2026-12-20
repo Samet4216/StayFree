@@ -237,6 +237,17 @@ data class HaftalikRaporKaydi(
 )
 
 @Serializable
+data class SonraBakNotu(
+    val id: String = UUID.randomUUID().toString(),
+    val dateIso: String, // YYYY-MM-DD
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val appPackage: String? = null,
+    val appName: String? = null,
+    val content: String,
+    val neededLater: Boolean? = null // null = bekleniyor, true = bakildi, false = gerek kalmadi
+)
+
+@Serializable
 data class KullaniciHedefleri(
     val isConfigured: Boolean = false,
     val dailyScreenGoalMinutes: Int = 120,
@@ -254,6 +265,7 @@ data class UygulamaDurumu(
     val groups: List<UygulamaGrubu> = emptyList(),
     val messages: List<OzelMesaj> = defaultMessages(),
     val notes: List<GunlukNot> = emptyList(),
+    val laterBox: List<SonraBakNotu> = emptyList(),
     val quests: List<GunlukGorev> = emptyList(),
     val websiteUsage: List<WebSiteKullanimKaydi> = emptyList(),
     val events: List<EngelOlayi> = emptyList(),

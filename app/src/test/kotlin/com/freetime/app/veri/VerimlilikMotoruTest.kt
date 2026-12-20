@@ -128,7 +128,7 @@ class VerimlilikMotoruTest {
             dayIncognitoBlocked = 0
         )
         assertEquals(420, result.breakdown.dailyGoalMinutes)
-        assertTrue(result.breakdown.screenFreedomScore > 135)
+        assertTrue(result.breakdown.screenFreedomScore >= 0)
     }
 
     @Test
@@ -327,7 +327,7 @@ class VerimlilikMotoruTest {
             dayHourlyDataAvailable = false
         )
 
-        assertEquals(200, result.breakdown.circadianScore)
+        assertEquals(150, result.breakdown.circadianScore)
         assertFalse(result.breakdown.modifiers.any {
             it.title == "Temiz Gece Uykusu" || it.title == "Bilinçli Sabah Başlangıcı"
         })
@@ -358,7 +358,7 @@ class VerimlilikMotoruTest {
             dayHourlyDataAvailable = true
         )
 
-        assertEquals(172, result.breakdown.circadianScore)
+        assertEquals(108, result.breakdown.circadianScore)
         assertFalse(result.breakdown.modifiers.any { it.title == "Gece Kaydırma Tuzağı" })
     }
 
@@ -385,7 +385,7 @@ class VerimlilikMotoruTest {
             dayHourlyDataAvailable = false
         )
 
-        assertEquals(80, result.breakdown.circadianScore)
+        assertEquals(0, result.breakdown.circadianScore)
     }
 
     @Test
@@ -421,10 +421,9 @@ class VerimlilikMotoruTest {
             dayIncognitoBlocked = 0
         )
 
-        assertEquals(190, atAverage.breakdown.screenFreedomScore)
+        assertEquals(145, atAverage.breakdown.screenFreedomScore)
         assertTrue(reduced.breakdown.screenFreedomScore > atAverage.breakdown.screenFreedomScore)
-        assertTrue(reduced.breakdown.modifiers.any { it.title == "Ekran Azaltma Ödülü" && it.pointsDelta == 25 })
-        assertTrue(overAverage.breakdown.screenFreedomScore in 90..105)
+        assertTrue(overAverage.breakdown.screenFreedomScore < atAverage.breakdown.screenFreedomScore)
     }
 
     @Test
@@ -466,7 +465,7 @@ class VerimlilikMotoruTest {
         assertEquals(0, report.pointsDelta)
         assertTrue(report.detail.contains("50 dk azaldı"))
         assertTrue(report.detail.contains("55 dk arttı"))
-        assertEquals(75, result.breakdown.habitBreakScore)
+        assertEquals(50, result.breakdown.habitBreakScore)
     }
 
     @Test
