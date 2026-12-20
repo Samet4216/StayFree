@@ -313,7 +313,7 @@ class VerimlilikMotoruTest {
     }
 
     @Test
-    fun unavailableHourlyDataDoesNotGrantCircadianRewards() {
+    fun unavailableHourlyDataStartsCircadianAt200WithoutBonusModifiers() {
         val result = VerimlilikMotoru.evaluateDayScore(
             state = UygulamaDurumu(),
             dayUsageMinutesByPkg = mapOf("com.example.app" to 40),
@@ -327,7 +327,7 @@ class VerimlilikMotoruTest {
             dayHourlyDataAvailable = false
         )
 
-        assertEquals(0, result.breakdown.circadianScore)
+        assertEquals(200, result.breakdown.circadianScore)
         assertFalse(result.breakdown.modifiers.any {
             it.title == "Temiz Gece Uykusu" || it.title == "Bilinçli Sabah Başlangıcı"
         })
@@ -363,25 +363,68 @@ class VerimlilikMotoruTest {
     }
 
     @Test
-    fun unavailableHourlyDataIsExcludedFromTheTotalInsteadOfScoringZero() {
+    fun nightUsageUntil2AmDeducts120PointsLeaving80() {
+        val hours = (0..23).map { hour ->
+            val minutes = when (hour) {
+                0 -> 60f
+                1 -> 60f
+                else -> 0f
+            }
+            SaatlikKullanimNoktasi(hour, minutes)
+        }
         val result = VerimlilikMotoru.evaluateDayScore(
             state = UygulamaDurumu(),
-            dayUsageMinutesByPkg = mapOf("com.example.app" to 60),
-            dayTotalMinutes = 60,
-            past7DayAvgTotalMinutes = 420.0,
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 120),
+            dayTotalMinutes = 120,
+            past7DayAvgTotalMinutes = 120.0,
             past7DayAvgByPkg = emptyMap(),
             dayResistedCount = 0,
             dayEmergencyCount = 0,
             dayIncognitoBlocked = 0,
+            dayHourlyPoints = hours,
             dayHourlyDataAvailable = false
         )
-        val knownCategoryPoints = result.breakdown.screenFreedomScore +
-            result.breakdown.impulseControlScore +
-            result.breakdown.habitBreakScore +
-            result.breakdown.disciplineScore
 
-        assertEquals(0, result.breakdown.circadianScore)
-        assertTrue(result.points - result.breakdown.netModifierPoints > knownCategoryPoints)
+        assertEquals(80, result.breakdown.circadianScore)
+    }
+
+    @Test
+    fun screenFreedomRewardsAverageAndReductionAndDropsAboveAverage() {
+        val atAverage = VerimlilikMotoru.evaluateDayScore(
+            state = UygulamaDurumu(),
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 120),
+            dayTotalMinutes = 120,
+            past7DayAvgTotalMinutes = 120.0,
+            past7DayAvgByPkg = emptyMap(),
+            dayResistedCount = 0,
+            dayEmergencyCount = 0,
+            dayIncognitoBlocked = 0
+        )
+        val reduced = VerimlilikMotoru.evaluateDayScore(
+            state = UygulamaDurumu(),
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 96),
+            dayTotalMinutes = 96,
+            past7DayAvgTotalMinutes = 120.0,
+            past7DayAvgByPkg = emptyMap(),
+            dayResistedCount = 0,
+            dayEmergencyCount = 0,
+            dayIncognitoBlocked = 0
+        )
+        val overAverage = VerimlilikMotoru.evaluateDayScore(
+            state = UygulamaDurumu(),
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 132),
+            dayTotalMinutes = 132,
+            past7DayAvgTotalMinutes = 120.0,
+            past7DayAvgByPkg = emptyMap(),
+            dayResistedCount = 0,
+            dayEmergencyCount = 0,
+            dayIncognitoBlocked = 0
+        )
+
+        assertEquals(190, atAverage.breakdown.screenFreedomScore)
+        assertTrue(reduced.breakdown.screenFreedomScore > atAverage.breakdown.screenFreedomScore)
+        assertTrue(reduced.breakdown.modifiers.any { it.title == "Ekran Azaltma Ödülü" && it.pointsDelta == 25 })
+        assertTrue(overAverage.breakdown.screenFreedomScore in 90..105)
     }
 
     @Test

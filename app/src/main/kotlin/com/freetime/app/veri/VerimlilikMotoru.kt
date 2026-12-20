@@ -83,7 +83,8 @@ data class GunVerimlilikSonucu(
 @Serializable
 data class GunlukPuanKaydi(
     val dateIso: String,
-    val result: GunVerimlilikSonucu
+    val result: GunVerimlilikSonucu,
+    val scoringVersion: Int = 1
 )
 
 data class VerimlilikOzeti(
@@ -106,6 +107,7 @@ object VerimlilikMotoru {
 
     private const val XP_PER_LEVEL = 250
     const val REVEAL_HOUR = 21
+    const val CURRENT_SCORING_VERSION = 2
 
     const val MAX_SCREEN_FREEDOM = 250
     const val MAX_IMPULSE_CONTROL = 250
@@ -272,30 +274,36 @@ object VerimlilikMotoru {
         }
 
         // =========================================================================
-        // 1) EKRAN OZGURLUGU & NON-LINEER AZALTMA EGRISI (0..250 Puan)
+        // 1) EKRAN OZGURLUGU & AZALTMA EGRISI (0..250 Puan + Ek Puan)
         // =========================================================================
-        // The rolling seven-day daily average is the target; configured goal is the cold-start fallback.
+        // Ortalamada (1.0x) yuksek puan (190), azalttikca 250'ye cikar + ek puan alir,
+        // ortalamayi astikca hizla ~100 puana ve altina duser.
         val effectiveBaseline = effectiveGoalMinutes.toDouble()
         val usageRatio = dayTotalMinutes.toDouble() / effectiveBaseline
         val screenFreedomScore = when {
-            usageRatio <= 0.25 -> MAX_SCREEN_FREEDOM
+            usageRatio <= 0.35 -> MAX_SCREEN_FREEDOM
             usageRatio <= 1.0 -> {
-                // Konveks hizlanan odul: hedefin altina indikce her kurtarilan dakika daha cok puan kazandirir
-                val savedFrac = ((1.0 - usageRatio) / 0.75).coerceIn(0.0, 1.0)
-                val curved = savedFrac.pow(1.30)
-                (135.0 + 115.0 * curved).roundToInt()
+                val savedFrac = ((1.0 - usageRatio) / 0.65).coerceIn(0.0, 1.0)
+                val curved = savedFrac.pow(1.15)
+                (190.0 + 60.0 * curved).roundToInt()
             }
             else -> {
-                // Hedefi astikca ustel dusus
-                (135.0 * exp(-2.1 * (usageRatio - 1.0))).roundToInt()
+                (110.0 * exp(-1.5 * (usageRatio - 1.0))).roundToInt()
             }
         }.coerceIn(0, MAX_SCREEN_FREEDOM)
 
         if (usageRatio <= 0.50 && dayTotalMinutes > 0) {
             modifiers += OdulCezaKalemi(
                 title = "Minimalist Ekran Ödülü",
-                detail = "Günlük bazın yarısından az ekran kullandın",
-                pointsDelta = +45
+                detail = "Günlük ortalamanın yarısından az ekran kullandın",
+                pointsDelta = +50
+            )
+        } else if (usageRatio <= 0.85 && dayTotalMinutes > 0) {
+            val reducedPct = ((1.0 - usageRatio) * 100.0).roundToInt().coerceAtLeast(1)
+            modifiers += OdulCezaKalemi(
+                title = "Ekran Azaltma Ödülü",
+                detail = "Ortalamana göre %$reducedPct daha az ekran kullandın",
+                pointsDelta = +25
             )
         } else if (usageRatio >= 1.45) {
             val extraPct = ((usageRatio - 1.0) * 100).roundToInt()
@@ -374,12 +382,16 @@ object VerimlilikMotoru {
         // =========================================================================
         // 3) BIYOLOJIK SAAT & GECE/SABAH KORUMASI (0..200 Puan)
         // =========================================================================
-        // Post-midnight screen minutes reduce this column one point per minute.
-        val circadianScore = if (dayHourlyDataAvailable && dayHourlyPoints.isNotEmpty()) {
-            val afterMidnightMinutes = dayHourlyPoints
-                .filter { it.hour in 0..5 }
-                .sumOf { it.minutes.toDouble() }
-            val nightMinutes = afterMidnightMinutes
+        // Her zaman 200 puandan baslar; 00:00-06:00 arasi bakilan her dakika 1 puan siler.
+        // Ornek: Gece 02:00'ye kadar (120 dk) bakildiysa 200 - 120 = 80 puan alinir.
+        val hasHourlySamples = dayHourlyPoints.any { it.minutes > 0f }
+        val hasHourlyContext = dayHourlyDataAvailable || hasHourlySamples
+        val nightMinutes = dayHourlyPoints
+            .filter { it.hour in 0..5 }
+            .sumOf { it.minutes.toDouble() }
+        val circadianScore = (MAX_CIRCADIAN - nightMinutes.roundToInt()).coerceIn(0, MAX_CIRCADIAN)
+
+        if (hasHourlyContext && dayHourlyPoints.isNotEmpty()) {
             val morningMinutes = dayHourlyPoints
                 .filter { it.hour in 6..7 }
                 .sumOf { it.minutes.toDouble() }
@@ -415,10 +427,6 @@ object VerimlilikMotoru {
                     pointsDelta = -30
                 )
             }
-
-            (MAX_CIRCADIAN - nightMinutes.roundToInt()).coerceIn(0, MAX_CIRCADIAN)
-        } else {
-            0
         }
 
         // =========================================================================
@@ -554,17 +562,8 @@ object VerimlilikMotoru {
             }
         }
 
-        val knownBaseSum = screenFreedomScore + impulseControlScore +
-            (if (dayHourlyDataAvailable) circadianScore else 0) +
+        val baseSum = screenFreedomScore + impulseControlScore + circadianScore +
             habitBreakScore + disciplineScore
-        val knownBaseMaximum = MAX_SCREEN_FREEDOM + MAX_IMPULSE_CONTROL +
-            (if (dayHourlyDataAvailable) MAX_CIRCADIAN else 0) +
-            MAX_HABIT_BREAK + MAX_DISCIPLINE
-        val baseSum = if (knownBaseMaximum < 1_000) {
-            (knownBaseSum * 1_000.0 / knownBaseMaximum).roundToInt()
-        } else {
-            knownBaseSum
-        }
         val netMod = modifiers.sumOf { it.pointsDelta }.coerceIn(-250, 160)
         val totalPoints = (baseSum + netMod).coerceIn(0, 1000)
 

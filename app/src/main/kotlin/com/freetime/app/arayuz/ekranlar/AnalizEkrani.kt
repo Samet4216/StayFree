@@ -105,6 +105,15 @@ private data class BahaneOzeti(
     val topApp: String
 )
 
+private data class UygulamaHaftalikDegisim(
+    val packageName: String,
+    val appName: String,
+    val thisWeekMinutes: Int,
+    val lastWeekMinutes: Int,
+    val deltaMinutes: Int, // < 0 azaldi (azaltilan bagimlilik), > 0 artti (kazanilan/artan bagimlilik)
+    val changePercent: Int?
+)
+
 private data class HaftalikKarneVerisi(
     val avgScore: Int,
     val bestDayLabel: String,
@@ -113,6 +122,10 @@ private data class HaftalikKarneVerisi(
     val hardestDayLabel: String,
     val hardestDayScore: Int,
     val savedMinutesVsLastWeek: Int, // > 0 kurtarildi, < 0 artti
+    val thisWeekRangeLabel: String,
+    val lastWeekRangeLabel: String,
+    val reducedAddictions: List<UygulamaHaftalikDegisim>,
+    val gainedAddictions: List<UygulamaHaftalikDegisim>,
     val dominantTrapTitle: String?,
     val dominantTrapDays: Int,
     val dominantTrapPenalty: Int
@@ -137,29 +150,44 @@ fun AnalizEkrani(
 ) {
     val context = LocalContext.current
     val dailyGoalMin = state.userGoals.dailyScreenGoalMinutes.coerceAtLeast(15)
-    val unitName = state.settings.opportunityUnitName.ifBlank { "sayfa kitap" }
-    val unitsPerHour = state.settings.opportunityUnitsPerHour.coerceAtLeast(1)
 
     var trendData by remember { mutableStateOf<AnalizVeriPaketi?>(null) }
     var selectedWeeklyHour by remember { mutableStateOf<Int?>(null) }
+    var showArchivedWeeks by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(refreshTick, dailyGoalMin, state.events.size, state.rules.size) {
         trendData = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
             val zone = ZoneId.systemDefault()
-            val pastAvgTotal = KullanimIstatistikYardimcisi.getPast7DayAvgTotalMinutes(context)
-            val pastAvgByPkg = KullanimIstatistikYardimcisi.getPast7DayAvgMinutesByPackage(context)
+            val past7Summary = KullanimIstatistikYardimcisi.getPast7DaySummary(context)
+            val pastAvgTotal = past7Summary.avgTotalMinutes
+            val pastAvgByPkg = past7Summary.avgMinutesByPackage
 
             val trapCounts = mutableMapOf<String, Pair<Int, Int>>() // title -> (days, totalPenalty)
             val weeklyHourTotals = LongArray(24)
             val weeklyHourAppTotals = Array(24) { mutableMapOf<String, Pair<String, Long>>() } // pkg -> (appName, totalMs)
+            val thisWeekAppMs = mutableMapOf<String, Long>()
+            val lastWeekAppMs = mutableMapOf<String, Long>()
+            val appNameByPkg = mutableMapOf<String, String>()
 
             val days = (29 downTo 0).map { offset ->
                 val d = today.minusDays(offset.toLong())
                 val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
                 val mins = (rep.totalMillis / 60_000L).toInt()
                 var dayScore = 0
+
+                if (offset < 7) {
+                    rep.apps.forEach { app ->
+                        thisWeekAppMs[app.packageName] = (thisWeekAppMs[app.packageName] ?: 0L) + app.totalMillis
+                        appNameByPkg[app.packageName] = app.appName
+                    }
+                } else if (offset in 7..13) {
+                    rep.apps.forEach { app ->
+                        lastWeekAppMs[app.packageName] = (lastWeekAppMs[app.packageName] ?: 0L) + app.totalMillis
+                        appNameByPkg.putIfAbsent(app.packageName, app.appName)
+                    }
+                }
 
                 // Compute full behavioral score & aggregate 7-day hourly totals for the last 7 days
                 if (offset < 7) {
@@ -221,6 +249,38 @@ fun AnalizEkrani(
             val hardestDay = scoredWeekDays.minByOrNull { it.score }
             val topTrap = trapCounts.entries.maxByOrNull { it.value.first * 1000 + abs(it.value.second) }
 
+            val allComparedPkgs = thisWeekAppMs.keys + lastWeekAppMs.keys
+            val appChanges = allComparedPkgs.mapNotNull { pkg ->
+                val thisMin = ((thisWeekAppMs[pkg] ?: 0L) / 60_000L).toInt()
+                val lastMin = ((lastWeekAppMs[pkg] ?: 0L) / 60_000L).toInt()
+                val delta = thisMin - lastMin
+                if (abs(delta) < 10) return@mapNotNull null
+                val pctChange = if (lastMin >= 5) {
+                    ((delta.toDouble() / lastMin.toDouble()) * 100.0).roundToInt()
+                } else null
+                UygulamaHaftalikDegisim(
+                    packageName = pkg,
+                    appName = appNameByPkg[pkg] ?: pkg,
+                    thisWeekMinutes = thisMin,
+                    lastWeekMinutes = lastMin,
+                    deltaMinutes = delta,
+                    changePercent = pctChange
+                )
+            }
+            val reducedAddictions = appChanges
+                .filter { it.deltaMinutes < 0 }
+                .sortedBy { it.deltaMinutes }
+                .take(3)
+            val gainedAddictions = appChanges
+                .filter { it.deltaMinutes > 0 }
+                .sortedByDescending { it.deltaMinutes }
+                .take(3)
+
+            val thisWeekStart = thisWeekDays.first().date
+            val thisWeekEnd = thisWeekDays.last().date
+            val lastWeekStart = lastWeekDays.first().date
+            val lastWeekEnd = lastWeekDays.last().date
+
             val reportCard = HaftalikKarneVerisi(
                 avgScore = avgWeekScore,
                 bestDayLabel = bestDay?.date?.dayOfWeek?.toTurkishName() ?: "-",
@@ -229,6 +289,10 @@ fun AnalizEkrani(
                 hardestDayLabel = hardestDay?.date?.dayOfWeek?.toTurkishName() ?: "-",
                 hardestDayScore = hardestDay?.score ?: 0,
                 savedMinutesVsLastWeek = savedVsLastWeek,
+                thisWeekRangeLabel = "${thisWeekStart.dayOfMonth}.${thisWeekStart.monthValue} – ${thisWeekEnd.dayOfMonth}.${thisWeekEnd.monthValue}",
+                lastWeekRangeLabel = "${lastWeekStart.dayOfMonth}.${lastWeekStart.monthValue} – ${lastWeekEnd.dayOfMonth}.${lastWeekEnd.monthValue}",
+                reducedAddictions = reducedAddictions,
+                gainedAddictions = gainedAddictions,
                 dominantTrapTitle = topTrap?.key,
                 dominantTrapDays = topTrap?.value?.first ?: 0,
                 dominantTrapPenalty = topTrap?.value?.second ?: 0
@@ -396,12 +460,10 @@ fun AnalizEkrani(
                     YumusakAyirici()
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Fırsat Maliyeti / Kazanılan Hayat Kutusu (Bu Hafta vs Geçen Hafta)
+                    // Kazanılan Hayat & İki Hafta Karşılaştırması (Bu Hafta vs Önceki Hafta)
                     val hasLastWeek = data.lastWeekTotalMin >= 15
                     val deltaMin = card.savedMinutesVsLastWeek
-                    val absDeltaMin = if (hasLastWeek) abs(deltaMin) else data.thisWeekTotalMin
-                    val convertedCustom = ((absDeltaMin / 60.0) * unitsPerHour).roundToInt().coerceAtLeast(1)
-                    val convertedQuestions = ((absDeltaMin / 60.0) * 30.0).roundToInt().coerceAtLeast(1)
+                    val absDeltaMin = abs(deltaMin)
                     val isSaved = hasLastWeek && deltaMin >= 0
 
                     Column(
@@ -411,38 +473,178 @@ fun AnalizEkrani(
                             .background(if (isSaved) OrmanKapsayici else YuzeyKartiYukseltilmis)
                             .border(0.7.dp, if (isSaved) OrmanCerceve else InceCerceve, RoundedCornerShape(14.dp))
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (isSaved) OrmanVurgu else TehlikeYumusak,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        !hasLastWeek -> "Kazanılan Hayat Karşılaştırması"
+                                        isSaved -> "+${formatMinShort(deltaMin)} Kazanılan Hayat"
+                                        else -> "${formatMinShort(absDeltaMin)} Fazla Ekran Süresi"
+                                    },
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSaved) OrmanVurgu else TehlikeYumusak
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AutoAwesome,
-                                contentDescription = null,
-                                tint = if (isSaved) OrmanVurgu else UyariKehribar,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = when {
-                                    !hasLastWeek -> "Bu Haftanın Fırsat Maliyeti (${formatMinShort(data.thisWeekTotalMin)})"
-                                    isSaved -> "Geçen Haftaya Göre ${formatMinShort(deltaMin)} Kurtardın!"
-                                    else -> "Geçen Haftaya Göre ${formatMinShort(absDeltaMin)} Fazla Baktın"
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSaved) OrmanVurgu else MetinAna
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(YuzeyKarti)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text("Bu Hafta (${card.thisWeekRangeLabel})", fontSize = 10.sp, color = MetinSoluk, maxLines = 1)
+                                Text(formatMinShort(data.thisWeekTotalMin), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MetinAna)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(YuzeyKarti)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Text("Önceki Hafta (${card.lastWeekRangeLabel})", fontSize = 10.sp, color = MetinSoluk, maxLines = 1)
+                                Text(
+                                    text = if (hasLastWeek) formatMinShort(data.lastWeekTotalMin) else "Veri yok",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MetinIkincil
+                                )
+                            }
                         }
+
+                        if (hasLastWeek && (card.reducedAddictions.isNotEmpty() || card.gainedAddictions.isNotEmpty())) {
+                            YumusakAyirici()
+                            if (card.reducedAddictions.isNotEmpty()) {
+                                Text(
+                                    text = "Azaltılan Bağımlılıklar",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = OrmanVurgu
+                                )
+                                card.reducedAddictions.forEach { item ->
+                                    val pctTxt = item.changePercent?.let { " (%${abs(it)} azaldı)" }.orEmpty()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.appName,
+                                            fontSize = 12.sp,
+                                            color = MetinAna,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "-${formatMinShort(abs(item.deltaMinutes))}$pctTxt",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = OrmanVurgu
+                                        )
+                                    }
+                                }
+                            }
+                            if (card.gainedAddictions.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Artan / Kazanılan Bağımlılıklar",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TehlikeYumusak
+                                )
+                                card.gainedAddictions.forEach { item ->
+                                    val pctTxt = item.changePercent?.let { " (+%$it arttı)" }.orEmpty()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.appName,
+                                            fontSize = 12.sp,
+                                            color = MetinAna,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "+${formatMinShort(item.deltaMinutes)}$pctTxt",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TehlikeYumusak
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         Text(
-                            text = when {
-                                !hasLastWeek -> "Bu haftaki ekran süren ≈ $convertedCustom $unitName veya $convertedQuestions soru çözmeye denk geliyor."
-                                isSaved -> "Kazandığın bu süre ≈ $convertedCustom $unitName veya $convertedQuestions soru değerinde!"
-                                else -> "Fazladan giden bu süre ≈ $convertedCustom $unitName veya $convertedQuestions soru fırsat maliyeti oluşturdu."
-                            },
-                            fontSize = 12.sp,
-                            color = MetinIkincil
+                            text = "Her Pazar 23:00'te haftalık özet otomatik kaydedilir ve önceki haftayla kıyaslanır.",
+                            fontSize = 11.sp,
+                            color = MetinSoluk
                         )
+
+                        if (state.weeklyReports.isNotEmpty()) {
+                            Text(
+                                text = if (showArchivedWeeks) "Kaydedilmiş haftalık raporları gizle ▲" else "Kaydedilmiş haftalık raporlar (${state.weeklyReports.size}) ▼",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = OrmanVurgu,
+                                modifier = Modifier
+                                    .clickable { showArchivedWeeks = !showArchivedWeeks }
+                                    .padding(top = 2.dp)
+                            )
+                            AnimatedVisibility(visible = showArchivedWeeks) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    state.weeklyReports.take(8).forEachIndexed { idx, wk ->
+                                        val prevWk = state.weeklyReports.getOrNull(idx + 1)
+                                        val diffLabel = if (prevWk != null) {
+                                            val saved = prevWk.totalMinutes - wk.totalMinutes
+                                            if (saved >= 0) " • +${formatMinShort(saved)} kazanıldı"
+                                            else " • ${formatMinShort(abs(saved))} fazla"
+                                        } else ""
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${wk.weekStartIso} – ${wk.weekEndIso}",
+                                                fontSize = 11.sp,
+                                                color = MetinIkincil
+                                            )
+                                            Text(
+                                                text = "${formatMinShort(wk.totalMinutes)}$diffLabel",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MetinAna
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))

@@ -344,12 +344,15 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
 
                             GezinmeSekmesi.SETTINGS -> AyarlarEkrani(
                                 state = state,
+                                installedApps = installedApps,
                                 permissionStatus = permissionStatus,
-                                onRefreshPermissions = { permissionStatus = IzinYardimcisi.getStatus(context) },
                                 onOpenDrawer = { openDrawer() },
                                 onUpdateSettings = { repo.updateSettings(it) },
                                 onSaveMessage = { repo.addOrUpdateMessage(it) },
                                 onDeleteMessage = { repo.deleteMessage(it) },
+                                onSaveRule = { repo.addOrUpdateRule(it) },
+                                onDeleteRule = { repo.deleteRule(it) },
+                                onExportJson = { repo.exportJson() },
                                 onImportJson = { repo.importJson(it) }
                             )
                         }
@@ -566,7 +569,7 @@ private fun TamEkranMenuIcerigi(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Analiz", style = MaterialTheme.typography.titleMedium, color = MetinAna)
                         Text(
-                            text = "Dürtü ısı haritası, bahaneler, haftalık/aylık trend ve seri",
+                            text = "Haftalık karne, kazanılan hayat, dürtü haritası ve trendler",
                             style = MaterialTheme.typography.bodyMedium,
                             fontSize = 12.sp,
                             color = MetinIkincil

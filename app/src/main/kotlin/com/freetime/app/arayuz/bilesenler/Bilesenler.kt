@@ -132,47 +132,137 @@ fun TemaArkaPlanDekoru(modifier: Modifier = Modifier) {
                 strokeWidth = 0.8.dp.toPx()
             )
         } else {
-            // SAFE (Pembe) soft blossom corner auras
+            // SAFE (Canlı Pembe): lush rose-magenta auras, cherry blossoms, pearl mist, silk ribbons, hearts & sparkles
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(primaryDecor.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(w * 0.92f, h * 0.04f),
-                    radius = w * 0.65f
+                    colors = listOf(secondaryDecor.copy(alpha = 0.36f), Color.Transparent),
+                    center = Offset(w * 0.90f, h * 0.04f),
+                    radius = w * 0.78f
                 )
             )
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(secondaryDecor.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(w * 0.08f, h * 0.88f),
-                    radius = w * 0.6f
+                    colors = listOf(primaryDecor.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(w * 0.08f, h * 0.86f),
+                    radius = w * 0.72f
                 )
             )
-            // Delicate petal arc in top-right
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(secondaryDecor.copy(alpha = 0.24f), Color.Transparent),
+                    center = Offset(w * 0.14f, h * 0.14f),
+                    radius = w * 0.48f
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(secondaryDecor.copy(alpha = 0.20f), Color.Transparent),
+                    center = Offset(w * 0.90f, h * 0.52f),
+                    radius = w * 0.45f
+                )
+            )
+
+            // Vibrant pearl polka-dot mist in upper band
+            val step = 28.dp.toPx()
+            var y = 24.dp.toPx()
+            var rowIdx = 0
+            while (y < h * 0.28f) {
+                val xOffset = if (rowIdx % 2 == 0) 0f else step * 0.5f
+                var x = 16.dp.toPx() + xOffset
+                val fade = (1f - (y / (h * 0.28f))).coerceIn(0f, 1f)
+                while (x < w - 12.dp.toPx()) {
+                    val dotColor = if ((rowIdx + (x / step).toInt()) % 3 == 0) primaryDecor else secondaryDecor
+                    drawCircle(
+                        color = dotColor.copy(alpha = 0.22f * fade),
+                        radius = 1.9.dp.toPx(),
+                        center = Offset(x, y)
+                    )
+                    x += step
+                }
+                y += step
+                rowIdx++
+            }
+
+            // Lush silk ribbon arcs in top-right & bottom-left
             val arcPath = Path().apply {
-                moveTo(w * 0.68f, 0f)
-                quadraticTo(w * 0.78f, h * 0.09f, w, h * 0.07f)
+                moveTo(w * 0.56f, 0f)
+                quadraticTo(w * 0.73f, h * 0.11f, w, h * 0.082f)
             }
             drawPath(
                 path = arcPath,
-                color = primaryDecor.copy(alpha = 0.22f),
-                style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                color = primaryDecor.copy(alpha = 0.34f),
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
             )
             val arcPath2 = Path().apply {
-                moveTo(w * 0.76f, 0f)
-                quadraticTo(w * 0.84f, h * 0.06f, w, h * 0.045f)
+                moveTo(w * 0.67f, 0f)
+                quadraticTo(w * 0.81f, h * 0.075f, w, h * 0.052f)
             }
             drawPath(
                 path = arcPath2,
-                color = secondaryDecor.copy(alpha = 0.30f),
-                style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                color = secondaryDecor.copy(alpha = 0.50f),
+                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
             )
-            // Delicate 4-point sparkles
-            drawSparkle(Offset(w * 0.87f, h * 0.055f), 7.dp.toPx(), primaryDecor.copy(alpha = 0.42f))
-            drawSparkle(Offset(w * 0.93f, h * 0.095f), 4.5.dp.toPx(), secondaryDecor.copy(alpha = 0.55f))
-            drawSparkle(Offset(w * 0.10f, h * 0.12f), 5.dp.toPx(), primaryDecor.copy(alpha = 0.28f))
-            drawSparkle(Offset(w * 0.12f, h * 0.84f), 6.dp.toPx(), primaryDecor.copy(alpha = 0.30f))
+            val bottomArc = Path().apply {
+                moveTo(0f, h * 0.83f)
+                quadraticTo(w * 0.20f, h * 0.88f, w * 0.34f, h)
+            }
+            drawPath(
+                path = bottomArc,
+                color = primaryDecor.copy(alpha = 0.28f),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Vibrant blush shimmer line
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, secondaryDecor.copy(alpha = 0.42f), primaryDecor.copy(alpha = 0.28f), Color.Transparent)
+                ),
+                start = Offset(0f, h * 0.155f),
+                end = Offset(w, h * 0.155f),
+                strokeWidth = 1.1.dp.toPx()
+            )
+
+            // 5-petal sakura blossoms at corners & mid-edge
+            drawSakuraBlossom(Offset(w * 0.88f, h * 0.055f), 14.dp.toPx(), primaryDecor.copy(alpha = 0.28f))
+            drawSakuraBlossom(Offset(w * 0.10f, h * 0.88f), 17.dp.toPx(), primaryDecor.copy(alpha = 0.24f))
+            drawSakuraBlossom(Offset(w * 0.92f, h * 0.48f), 11.dp.toPx(), secondaryDecor.copy(alpha = 0.34f))
+
+            // Crisp 4-point sparkles & rose hearts
+            drawSparkle(Offset(w * 0.77f, h * 0.048f), 8.dp.toPx(), primaryDecor.copy(alpha = 0.55f))
+            drawSparkle(Offset(w * 0.94f, h * 0.105f), 5.5.dp.toPx(), secondaryDecor.copy(alpha = 0.72f))
+            drawSparkle(Offset(w * 0.10f, h * 0.115f), 6.5.dp.toPx(), primaryDecor.copy(alpha = 0.44f))
+            drawSparkle(Offset(w * 0.17f, h * 0.145f), 4.dp.toPx(), secondaryDecor.copy(alpha = 0.58f))
+            drawSparkle(Offset(w * 0.22f, h * 0.84f), 7.dp.toPx(), primaryDecor.copy(alpha = 0.45f))
+            drawSparkle(Offset(w * 0.85f, h * 0.79f), 6.dp.toPx(), secondaryDecor.copy(alpha = 0.56f))
+            drawSoftHeart(Offset(w * 0.80f, h * 0.095f), 6.dp.toPx(), primaryDecor.copy(alpha = 0.40f))
+            drawSoftHeart(Offset(w * 0.07f, h * 0.065f), 5.dp.toPx(), secondaryDecor.copy(alpha = 0.55f))
+            drawSoftHeart(Offset(w * 0.15f, h * 0.80f), 5.5.dp.toPx(), primaryDecor.copy(alpha = 0.34f))
         }
     }
+}
+
+private fun DrawScope.drawSakuraBlossom(center: Offset, radius: Float, color: Color) {
+    val petalOffset = radius * 0.54f
+    val petalRadius = radius * 0.44f
+    for (i in 0 until 5) {
+        val angle = Math.toRadians(i * 72.0 - 90.0)
+        val px = center.x + (kotlin.math.cos(angle) * petalOffset).toFloat()
+        val py = center.y + (kotlin.math.sin(angle) * petalOffset).toFloat()
+        drawCircle(color = color, radius = petalRadius, center = Offset(px, py))
+    }
+    drawCircle(color = color.copy(alpha = (color.alpha * 1.7f).coerceAtMost(0.85f)), radius = radius * 0.22f, center = center)
+}
+
+private fun DrawScope.drawSoftHeart(center: Offset, size: Float, color: Color) {
+    val path = Path().apply {
+        val x = center.x
+        val y = center.y
+        moveTo(x, y + size * 0.75f)
+        cubicTo(x - size * 1.1f, y + size * 0.1f, x - size * 1.0f, y - size * 0.85f, x, y - size * 0.25f)
+        cubicTo(x + size * 1.0f, y - size * 0.85f, x + size * 1.1f, y + size * 0.1f, x, y + size * 0.75f)
+        close()
+    }
+    drawPath(path = path, color = color)
 }
 
 private fun DrawScope.drawSparkle(center: Offset, radius: Float, color: Color) {
@@ -208,7 +298,11 @@ fun CamKart(
         modifier = modifier
             .clip(shape)
             .background(bg)
-            .border(if (highlighted) 0.9.dp else 0.6.dp, borderCol, shape)
+            .border(
+                width = if (highlighted) 1.1.dp else if (theme == UygulamaTemasi.SAFE) 0.9.dp else 0.6.dp,
+                color = borderCol,
+                shape = shape
+            )
             .drawBehind {
                 if (highlighted) {
                     val m = 8.dp.toPx()
@@ -226,10 +320,21 @@ fun CamKart(
                         drawLine(c, Offset(size.width - m, size.height - m), Offset(size.width - m - len, size.height - m), sw)
                         drawLine(c, Offset(size.width - m, size.height - m), Offset(size.width - m, size.height - m - len), sw)
                     } else {
-                        // Safe pink corner sparkles
-                        drawSparkle(Offset(size.width - 14.dp.toPx(), 14.dp.toPx()), 5.5.dp.toPx(), decorCol.copy(alpha = 0.45f))
-                        drawSparkle(Offset(size.width - 23.dp.toPx(), 20.dp.toPx()), 3.dp.toPx(), decorCol.copy(alpha = 0.30f))
+                        // Safe pink rich corner blossom + sparkles + heart + curved ribbon flourish
+                        drawSakuraBlossom(Offset(size.width - 17.dp.toPx(), 17.dp.toPx()), 10.dp.toPx(), decorCol.copy(alpha = 0.24f))
+                        drawSparkle(Offset(size.width - 33.dp.toPx(), 14.dp.toPx()), 5.5.dp.toPx(), decorCol.copy(alpha = 0.58f))
+                        drawSparkle(Offset(size.width - 14.dp.toPx(), 33.dp.toPx()), 3.8.dp.toPx(), decorCol.copy(alpha = 0.45f))
+                        drawSoftHeart(Offset(15.dp.toPx(), size.height - 14.dp.toPx()), 4.5.dp.toPx(), decorCol.copy(alpha = 0.38f))
+                        val cornerArc = Path().apply {
+                            moveTo(0f, size.height - 24.dp.toPx())
+                            quadraticTo(16.dp.toPx(), size.height - 16.dp.toPx(), 26.dp.toPx(), size.height)
+                        }
+                        drawPath(cornerArc, decorCol.copy(alpha = 0.34f), style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round))
                     }
+                } else if (theme == UygulamaTemasi.SAFE) {
+                    // Subtle sparkle & corner accent on regular Safe Pink cards too
+                    drawSparkle(Offset(size.width - 12.dp.toPx(), 12.dp.toPx()), 4.dp.toPx(), decorCol.copy(alpha = 0.32f))
+                    drawSoftHeart(Offset(12.dp.toPx(), size.height - 11.dp.toPx()), 3.dp.toPx(), decorCol.copy(alpha = 0.20f))
                 }
             }
             .padding(contentPadding),
@@ -242,13 +347,14 @@ fun BolumBasligi(
     text: String,
     modifier: Modifier = Modifier
 ) {
-    val prefix = if (TemaDurumu.aktifTema == UygulamaTemasi.DARK) "// " else "✦ "
+    val isDark = TemaDurumu.aktifTema == UygulamaTemasi.DARK
+    val prefix = if (isDark) "// " else "✿ "
     Text(
         text = prefix + text.uppercase(),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.2.sp,
-        color = MetinSoluk,
+        color = if (isDark) MetinSoluk else OrmanVurgu,
         modifier = modifier
     )
 }
@@ -365,9 +471,9 @@ fun IkincilButon(
             .height(height)
             .clip(shape)
             .background(bgColor)
-            .border(0.7.dp, borderColor, shape)
+            .border(0.8.dp, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 12.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -378,7 +484,7 @@ fun IkincilButon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
@@ -386,7 +492,9 @@ fun IkincilButon(
                 text = text,
                 color = contentColor,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

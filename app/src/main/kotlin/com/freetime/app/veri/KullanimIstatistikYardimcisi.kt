@@ -61,6 +61,8 @@ internal fun reconcileUsageDuration(
 internal class ForegroundUsageTracker {
     private val activeActivitiesByPackage = mutableMapOf<String, MutableMap<String, Long>>()
     private val packageStartByPackage = mutableMapOf<String, Long>()
+    private val lastStopTimeByPackage = mutableMapOf<String, Long>()
+    private var lastSessionPackage: String? = null
 
     fun onActivityResumed(packageName: String, className: String?, timestampMillis: Long): Boolean {
         val activeActivities = activeActivitiesByPackage.getOrPut(packageName) { mutableMapOf() }
@@ -68,7 +70,22 @@ internal class ForegroundUsageTracker {
         if (packageWasInactive) packageStartByPackage[packageName] = timestampMillis
         val activityKey = className?.takeIf { it.isNotBlank() } ?: packageName
         activeActivities.putIfAbsent(activityKey, timestampMillis)
-        return packageWasInactive
+
+        // Real app launch: only when switching from another app / launcher / screen-off,
+        // or after the same package was closed for at least 5 seconds.
+        // Internal activity transitions inside the same app (e.g. WhatsApp Home -> Chat -> Photo)
+        // happen within milliseconds and must NOT inflate the launch counter!
+        val lastStop = lastStopTimeByPackage[packageName]
+        val isRealLaunch = packageWasInactive && (
+            lastSessionPackage != packageName ||
+                (lastStop != null && (timestampMillis - lastStop) >= 5_000L)
+            )
+        lastSessionPackage = packageName
+        return isRealLaunch
+    }
+
+    fun onLauncherOrExternalBreak() {
+        lastSessionPackage = null
     }
 
     fun onActivityStopped(
@@ -82,6 +99,7 @@ internal class ForegroundUsageTracker {
         if (activeActivities.remove(activityKey) == null || activeActivities.isNotEmpty()) return null
         activeActivitiesByPackage.remove(packageName)
         packageStartByPackage.remove(packageName)
+        lastStopTimeByPackage[packageName] = timestampMillis
         return if (timestampMillis > startedAt) {
             ForegroundUsageInterval(packageName, startedAt, timestampMillis)
         } else {
@@ -91,6 +109,7 @@ internal class ForegroundUsageTracker {
 
     fun closeOpenIntervals(timestampMillis: Long): List<ForegroundUsageInterval> {
         val intervals = packageStartByPackage.mapNotNull { (packageName, startedAt) ->
+            lastStopTimeByPackage[packageName] = timestampMillis
             if (timestampMillis > startedAt) {
                 ForegroundUsageInterval(packageName, startedAt, timestampMillis)
             } else {
@@ -99,6 +118,7 @@ internal class ForegroundUsageTracker {
         }
         activeActivitiesByPackage.clear()
         packageStartByPackage.clear()
+        lastSessionPackage = null
         return intervals
     }
 }
@@ -106,11 +126,7 @@ internal class ForegroundUsageTracker {
 object KullanimIstatistikYardimcisi {
     private const val TAG = "KullanimIstatistik"
 
-    private val systemIgnoredPackages = setOf(
-        "android",
-        "com.android.systemui",
-        "com.google.android.gms",
-        "com.google.android.gsf",
+    private val launcherPackages = setOf(
         "com.google.android.apps.nexuslauncher",
         "com.android.launcher",
         "com.android.launcher3",
@@ -118,7 +134,14 @@ object KullanimIstatistikYardimcisi {
         "com.miui.home",
         "com.huawei.android.launcher",
         "com.oppo.launcher",
-        "com.oneplus.launcher",
+        "com.oneplus.launcher"
+    )
+
+    private val systemIgnoredPackages = launcherPackages + setOf(
+        "android",
+        "com.android.systemui",
+        "com.google.android.gms",
+        "com.google.android.gsf",
         "com.google.android.inputmethod.latin",
         "com.samsung.android.honeyboard",
         "com.android.permissioncontroller",
@@ -329,11 +352,15 @@ object KullanimIstatistikYardimcisi {
                 )
             }
 
+            var lastUnlockMs = 0L
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
                 when (event.eventType) {
                     UsageEvents.Event.KEYGUARD_HIDDEN -> {
-                        unlocks++
+                        if (event.timeStamp - lastUnlockMs >= 2_000L) {
+                            unlocks++
+                            lastUnlockMs = event.timeStamp
+                        }
                         continue
                     }
                     UsageEvents.Event.SCREEN_NON_INTERACTIVE,
@@ -345,7 +372,16 @@ object KullanimIstatistikYardimcisi {
                     }
                 }
                 val pkg = event.packageName ?: continue
-                if (isIgnoredPackage(pkg, context.packageName)) continue
+                if (isIgnoredPackage(pkg, context.packageName)) {
+                    // Returning to Home launcher or FreeTime ends the current app session
+                    // so re-opening WhatsApp afterwards IS counted as a genuine new launch.
+                    if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED &&
+                        (pkg in launcherPackages || pkg == context.packageName)
+                    ) {
+                        foregroundTracker.onLauncherOrExternalBreak()
+                    }
+                    continue
+                }
 
                 when (event.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
@@ -389,22 +425,26 @@ object KullanimIstatistikYardimcisi {
             if (!stats.isNullOrEmpty()) {
                 for (stat in stats) {
                     if (isIgnoredPackage(stat.packageName, context.packageName)) continue
-                    if (stat.totalTimeInForeground > 0L) {
-                        statsByPkg[stat.packageName] =
-                            (statsByPkg[stat.packageName] ?: 0L) + stat.totalTimeInForeground
-                    }
+                    if (stat.totalTimeInForeground <= 0L) continue
+                    // Filter out UTC/boundary-shifted buckets from adjacent days so yesterday's
+                    // UsageStats bucket never inflates today's totals!
+                    val midpoint = (stat.firstTimeStamp + stat.lastTimeStamp) / 2L
+                    if (midpoint !in startMs..endMs) continue
+                    statsByPkg[stat.packageName] =
+                        (statsByPkg[stat.packageName] ?: 0L) + stat.totalTimeInForeground
                 }
             }
             if (stats != null) {
                 usageStatsTotalMillis = statsByPkg.values.sum()
+                val overallRec = reconcileUsageDuration(eventTotalMillis, usageStatsTotalMillis)
+                if (!overallRec.hourlyDataReliable && eventTotalMillis == 0L) {
+                    hourlyDataAvailable = false
+                }
             }
 
             for ((pkg, statsMillis) in statsByPkg) {
                 val eventMillis = usageByPkg[pkg] ?: 0L
                 val reconciliation = reconcileUsageDuration(eventMillis, statsMillis)
-                if (!reconciliation.hourlyDataReliable) {
-                    hourlyDataAvailable = false
-                }
                 usageByPkg[pkg] = reconciliation.totalMillis
             }
             if (usageByPkg.isEmpty() && statsByPkg.isEmpty() && stats != null) {
@@ -492,6 +532,8 @@ object KullanimIstatistikYardimcisi {
                     apps = appList,
                     hourlyPoints = restoredPoints,
                     appsByHour = restoredAppsByHour,
+                    totalHourlyMillis = (0..23).map { archived.hourlyMillis.getOrElse(it) { 0L } },
+                    totalAppsByHour = restoredAppsByHour,
                     unlockCount = if (unlocks > 0) unlocks else archived.unlockCount,
                     hourlyDataAvailable = true,
                     eventTotalMillis = archived.hourlyMillis.sum(),
@@ -540,11 +582,26 @@ object KullanimIstatistikYardimcisi {
                             }
                             .sortedByDescending { it.totalMillis }
                     }
+                    val restoredTotalAppsByHour = (0..23).associateWith { hour ->
+                        mergedHourlyAppMs[hour].entries
+                            .filter { it.value >= 1_000L }
+                            .map { (pkg, ms) ->
+                                UygulamaKullanimIstatistigi(
+                                    packageName = pkg,
+                                    appName = mergedAppNames[pkg] ?: resolveLabel(pkg),
+                                    totalMillis = ms,
+                                    launchCount = 0
+                                )
+                            }
+                            .sortedByDescending { it.totalMillis }
+                    }
                     return AralikKullanimRaporu(
                         totalMillis = totalMs,
                         apps = appList,
                         hourlyPoints = restoredPoints,
                         appsByHour = restoredAppsByHour,
+                        totalHourlyMillis = mergedHourlyMs.toList(),
+                        totalAppsByHour = restoredTotalAppsByHour,
                         unlockCount = unlocks,
                         hourlyDataAvailable = archivedMap.size >= daysCount,
                         eventTotalMillis = archivedSum,
@@ -573,11 +630,27 @@ object KullanimIstatistikYardimcisi {
                 .sortedByDescending { it.totalMillis }
         }
 
+        val totalAppsByHour = (0..23).associateWith { hour ->
+            hourlyAppMs[hour].entries
+                .filter { it.value >= 1_000L }
+                .map { (pkg, ms) ->
+                    UygulamaKullanimIstatistigi(
+                        packageName = pkg,
+                        appName = resolveLabel(pkg),
+                        totalMillis = ms,
+                        launchCount = 0
+                    )
+                }
+                .sortedByDescending { it.totalMillis }
+        }
+
         return AralikKullanimRaporu(
             totalMillis = totalMs,
             apps = appList,
             hourlyPoints = hourlyPoints,
             appsByHour = appsByHour,
+            totalHourlyMillis = hourlyMs.toList(),
+            totalAppsByHour = totalAppsByHour,
             unlockCount = unlocks,
             hourlyDataAvailable = hourlyDataAvailable,
             eventTotalMillis = eventTotalMillis,

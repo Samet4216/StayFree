@@ -75,8 +75,12 @@ class VeriDeposu private constructor(context: Context) {
         if (msgs.none { it.isIncognitoDefault }) {
             msgs = msgs + UygulamaDurumu.defaultMessages()[1]
         }
+        val freshSnapshots = state.dailyScoreSnapshots.filter {
+            it.scoringVersion >= VerimlilikMotoru.CURRENT_SCORING_VERSION
+        }
         return state.copy(
             messages = msgs,
+            dailyScoreSnapshots = freshSnapshots,
             totalResistedCount = state.totalResistedCount
                 ?: state.events.count { it.actionTaken == EngelAksiyonu.EXITED },
             totalEmergencyCount = state.totalEmergencyCount
@@ -185,20 +189,23 @@ class VeriDeposu private constructor(context: Context) {
         scheduleStartMinute: Int,
         scheduleEndMinute: Int,
         customMessageId: String?,
-        enabled: Boolean = true
+        enabled: Boolean = true,
+        allowedWindows: List<IzinPenceresi>? = null
     ) {
         update { st ->
             val existing = st.rules.find { it.targetType == KuralHedefTuru.APP && it.targetValue == packageName }
-            val rule = (existing ?: EngelKurali(
+            val baseRule = existing ?: EngelKurali(
                 targetType = KuralHedefTuru.APP,
                 targetValue = packageName,
                 displayName = displayName
-            )).copy(
+            )
+            val rule = baseRule.copy(
                 displayName = displayName,
                 mode = mode,
                 dailyLimitMinutes = dailyLimitMinutes,
                 scheduleStartMinute = scheduleStartMinute,
                 scheduleEndMinute = scheduleEndMinute,
+                allowedWindows = allowedWindows ?: baseRule.allowedWindows,
                 customMessageId = customMessageId,
                 enabled = enabled
             )
@@ -415,15 +422,26 @@ class VeriDeposu private constructor(context: Context) {
     }
 
     fun saveDailyScoreSnapshotIfAbsent(dateIso: String, result: GunVerimlilikSonucu): GunVerimlilikSonucu {
-        currentState.dailyScoreSnapshots.firstOrNull { it.dateIso == dateIso }?.let { return it.result }
+        currentState.dailyScoreSnapshots
+            .firstOrNull { it.dateIso == dateIso && it.scoringVersion >= VerimlilikMotoru.CURRENT_SCORING_VERSION }
+            ?.let { return it.result }
         var canonicalResult = result
         update { st ->
-            val existing = st.dailyScoreSnapshots.firstOrNull { it.dateIso == dateIso }
+            val existing = st.dailyScoreSnapshots.firstOrNull {
+                it.dateIso == dateIso && it.scoringVersion >= VerimlilikMotoru.CURRENT_SCORING_VERSION
+            }
             if (existing != null) {
                 canonicalResult = existing.result
                 st
             } else {
-                st.copy(dailyScoreSnapshots = st.dailyScoreSnapshots + GunlukPuanKaydi(dateIso, result))
+                val cleaned = st.dailyScoreSnapshots.filterNot { it.dateIso == dateIso }
+                st.copy(
+                    dailyScoreSnapshots = cleaned + GunlukPuanKaydi(
+                        dateIso = dateIso,
+                        result = result,
+                        scoringVersion = VerimlilikMotoru.CURRENT_SCORING_VERSION
+                    )
+                )
             }
         }
         return canonicalResult
@@ -468,6 +486,20 @@ class VeriDeposu private constructor(context: Context) {
         if (newlyUnlocked.isEmpty()) return
         update { st ->
             st.copy(unlockedBadgeIds = st.unlockedBadgeIds + newlyUnlocked)
+        }
+    }
+
+    fun saveWeeklyReport(report: HaftalikRaporKaydi) {
+        if (report.totalMinutes <= 0) return
+        val existing = currentState.weeklyReports.firstOrNull { it.weekStartIso == report.weekStartIso }
+        if (existing != null && existing.totalMinutes == report.totalMinutes && existing.topApps.size == report.topApps.size) {
+            return
+        }
+        update { st ->
+            val merged = (listOf(report) + st.weeklyReports.filterNot { it.weekStartIso == report.weekStartIso })
+                .sortedByDescending { it.weekStartIso }
+                .take(26)
+            st.copy(weeklyReports = merged)
         }
     }
 

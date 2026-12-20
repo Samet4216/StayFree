@@ -227,6 +227,39 @@ class ErisilebilirlikServisi : AccessibilityService() {
             }
         }
 
+        // Her Pazar 23:00'te bu haftanin ozetini sessizce haftalik raporlara arsivle
+        val nowTime = LocalTime.now()
+        val todayDate = LocalDate.now()
+        if (todayDate.dayOfWeek == java.time.DayOfWeek.SUNDAY && nowTime.hour >= 23) {
+            val weekStart = todayDate.minusDays(6)
+            val weekStartIso = weekStart.toString()
+            if (state.weeklyReports.none { it.weekStartIso == weekStartIso }) {
+                bgExecutor.execute {
+                    runCatching {
+                        val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(this, weekStart, todayDate)
+                        val totalMin = (rep.totalMillis / 60_000L).toInt()
+                        if (totalMin > 0) {
+                            repo.saveWeeklyReport(
+                                com.freetime.app.veri.HaftalikRaporKaydi(
+                                    weekStartIso = weekStartIso,
+                                    weekEndIso = todayDate.toString(),
+                                    totalMinutes = totalMin,
+                                    dailyAvgMinutes = totalMin / 7,
+                                    topApps = rep.apps.take(15).map {
+                                        com.freetime.app.veri.HaftalikUygulamaOzeti(
+                                            packageName = it.packageName,
+                                            appName = it.appName,
+                                            totalMinutes = (it.totalMillis / 60_000L).toInt()
+                                        )
+                                    }
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Acil durum uyarilari (bitmek uzere & suresi doldu)
         for (unlock in state.temporaryUnlocks) {
             val remaining = unlock.expiresAtMillis - now

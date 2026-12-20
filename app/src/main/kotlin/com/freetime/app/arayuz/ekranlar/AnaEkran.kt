@@ -1046,6 +1046,7 @@ private fun AppUsageRow(
                                 KuralModu.DAILY_LIMIT -> "${activeRule.dailyLimitMinutes}dk"
                                 KuralModu.SCHEDULE -> "Saatli"
                                 KuralModu.SESSION_LIMIT -> "Oturum"
+                                KuralModu.ALLOWED_WINDOWS -> "Pencere"
                             },
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1451,10 +1452,20 @@ private fun AppControlBottomSheet(
 
             // Rule Type Selector
             Text("Kısıtlama Türü", style = MaterialTheme.typography.labelLarge, color = MetinIkincil)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HapEtiket("Günlük Limit", selected = selectedMode == KuralModu.DAILY_LIMIT, onClick = { selectedMode = KuralModu.DAILY_LIMIT })
-                HapEtiket("Saat Aralığı", selected = selectedMode == KuralModu.SCHEDULE, onClick = { selectedMode = KuralModu.SCHEDULE })
-                HapEtiket("Tam Engel", selected = selectedMode == KuralModu.FULL_BLOCK, onClick = { selectedMode = KuralModu.FULL_BLOCK })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { HapEtiket("Günlük Limit", selected = selectedMode == KuralModu.DAILY_LIMIT, onClick = { selectedMode = KuralModu.DAILY_LIMIT }) }
+                item { HapEtiket("Ödül Penceresi", selected = selectedMode == KuralModu.ALLOWED_WINDOWS, onClick = { selectedMode = KuralModu.ALLOWED_WINDOWS }) }
+                item { HapEtiket("Saat Aralığı", selected = selectedMode == KuralModu.SCHEDULE, onClick = { selectedMode = KuralModu.SCHEDULE }) }
+                item { HapEtiket("Tam Engel", selected = selectedMode == KuralModu.FULL_BLOCK, onClick = { selectedMode = KuralModu.FULL_BLOCK }) }
+            }
+
+            if (selectedMode == KuralModu.ALLOWED_WINDOWS) {
+                Text(
+                    text = "Gün boyu kapalı kalır; sadece belirlenen ödül pencerelerinde (varsayılan 12:30-13:00 ve 19:00-19:30) açılır. Saatleri Ayarlar → Ödül Pencereleri bölümünden özelleştirebilirsin.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = MetinIkincil
+                )
             }
 
             if (selectedMode == KuralModu.DAILY_LIMIT) {

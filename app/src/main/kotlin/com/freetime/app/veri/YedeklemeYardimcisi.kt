@@ -289,6 +289,12 @@ object YedeklemeYardimcisi {
                 KuralModu.DAILY_LIMIT -> "<span class=\"badge b-amber\">${r.dailyLimitMinutes} dk/gün</span>"
                 KuralModu.SESSION_LIMIT -> "<span class=\"badge b-amber\">${r.sessionLimitMinutes} dk oturum</span>"
                 KuralModu.SCHEDULE -> "<span class=\"badge b-purple\">${KuralDegerlendirici.formatMinute(r.scheduleStartMinute)}-${KuralDegerlendirici.formatMinute(r.scheduleEndMinute)}</span>"
+                KuralModu.ALLOWED_WINDOWS -> {
+                    val wins = r.allowedWindows.joinToString(", ") {
+                        "${KuralDegerlendirici.formatMinute(it.startMinute)}-${KuralDegerlendirici.formatMinute(it.endMinute)}"
+                    }
+                    "<span class=\"badge b-green\">Ödül Penceresi: ${esc(wins)}</span>"
+                }
             }
             val statusTxt = if (r.enabled) "Aktif" else "Pasif"
             sb.append("<div class=\"row\"><div><strong>${esc(r.displayName)}</strong><div class=\"sub\">${r.targetType.name} • $statusTxt</div></div>$modeBadge</div>")

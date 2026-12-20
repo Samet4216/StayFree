@@ -28,8 +28,15 @@ enum class KuralModu {
     FULL_BLOCK,
     DAILY_LIMIT,
     SESSION_LIMIT,
-    SCHEDULE
+    SCHEDULE,
+    ALLOWED_WINDOWS
 }
+
+@Serializable
+data class IzinPenceresi(
+    val startMinute: Int,
+    val endMinute: Int
+)
 
 @Serializable
 enum class EngelAksiyonu {
@@ -58,6 +65,10 @@ data class EngelKurali(
     val cooldownMinutes: Int = 15,
     val scheduleStartMinute: Int = 23 * 60,
     val scheduleEndMinute: Int = 7 * 60,
+    val allowedWindows: List<IzinPenceresi> = listOf(
+        IzinPenceresi(12 * 60 + 30, 13 * 60),
+        IzinPenceresi(19 * 60, 19 * 60 + 30)
+    ),
     val daysOfWeekMask: Int = 0b1111111,
     val enabled: Boolean = true,
     val allowEmergencyUnlock: Boolean = true,
@@ -144,7 +155,9 @@ data class UygulamaAyarlari(
     val theme: UygulamaTemasi = UygulamaTemasi.DARK,
     val accentTheme: String = "ORMAN",
     val autoDailyBackupEnabled: Boolean = true,
-    val lastDailyBackupIso: String = ""
+    val lastDailyBackupIso: String = "",
+    val opportunityUnitName: String = "sayfa kitap",
+    val opportunityUnitsPerHour: Int = 25
 )
 
 @Serializable
@@ -207,6 +220,23 @@ data class GunlukSaatlikKullanimKaydi(
 )
 
 @Serializable
+data class HaftalikUygulamaOzeti(
+    val packageName: String,
+    val appName: String,
+    val totalMinutes: Int
+)
+
+@Serializable
+data class HaftalikRaporKaydi(
+    val weekStartIso: String, // Pazartesi YYYY-MM-DD
+    val weekEndIso: String,   // Pazar YYYY-MM-DD
+    val totalMinutes: Int,
+    val dailyAvgMinutes: Int,
+    val topApps: List<HaftalikUygulamaOzeti> = emptyList(),
+    val recordedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class KullaniciHedefleri(
     val isConfigured: Boolean = false,
     val dailyScreenGoalMinutes: Int = 120,
@@ -233,6 +263,7 @@ data class UygulamaDurumu(
     val totalIncognitoBlockedCount: Int? = null,
     val dailyScoreSnapshots: List<GunlukPuanKaydi> = emptyList(),
     val dailyHourlySnapshots: List<GunlukSaatlikKullanimKaydi> = emptyList(),
+    val weeklyReports: List<HaftalikRaporKaydi> = emptyList(),
     val unlockedBadgeIds: Set<String> = emptySet(),
     val temporaryUnlocks: List<GeciciKilitAcma> = emptyList(),
     val focusSession: OdakOturumu = OdakOturumu(),
@@ -307,6 +338,8 @@ data class AralikKullanimRaporu(
     val apps: List<UygulamaKullanimIstatistigi>,
     val hourlyPoints: List<SaatlikKullanimNoktasi>,
     val appsByHour: Map<Int, List<UygulamaKullanimIstatistigi>> = emptyMap(),
+    val totalHourlyMillis: List<Long> = List(24) { 0L },
+    val totalAppsByHour: Map<Int, List<UygulamaKullanimIstatistigi>> = emptyMap(),
     val unlockCount: Int,
     val hourlyDataAvailable: Boolean = false,
     val eventTotalMillis: Long = 0L,

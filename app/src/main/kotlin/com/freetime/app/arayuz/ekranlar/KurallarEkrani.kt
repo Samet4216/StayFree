@@ -335,6 +335,7 @@ fun KurallarEkrani(
                                             KuralModu.DAILY_LIMIT -> "Günlük ${rule.dailyLimitMinutes} dk"
                                             KuralModu.SESSION_LIMIT -> "Oturum max ${rule.sessionLimitMinutes} dk"
                                             KuralModu.SCHEDULE -> "${KuralDegerlendirici.formatMinute(rule.scheduleStartMinute)} - ${KuralDegerlendirici.formatMinute(rule.scheduleEndMinute)}"
+                                            KuralModu.ALLOWED_WINDOWS -> "Ödül Penceresi (${rule.allowedWindows.size} aralık)"
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontSize = 12.sp,

@@ -74,4 +74,29 @@ class KullanimIstatistikYardimcisiTest {
         assertEquals(60_000L, result.totalMillis)
         assertFalse(result.hourlyDataReliable)
     }
+
+    @Test
+    fun internalActivityTransitionsInsideSameAppCountAsSingleLaunch() {
+        val tracker = ForegroundUsageTracker()
+        var launches = 0
+
+        // Open WhatsApp Home
+        if (tracker.onActivityResumed("com.whatsapp", "HomeActivity", 1_000L)) launches++
+        // Navigate Home -> Conversation -> Photo -> Conversation -> Home (activity paused before next resumes)
+        tracker.onActivityStopped("com.whatsapp", "HomeActivity", 5_000L)
+        if (tracker.onActivityResumed("com.whatsapp", "Conversation", 5_050L)) launches++
+        tracker.onActivityStopped("com.whatsapp", "Conversation", 12_000L)
+        if (tracker.onActivityResumed("com.whatsapp", "MediaViewActivity", 12_080L)) launches++
+        tracker.onActivityStopped("com.whatsapp", "MediaViewActivity", 15_000L)
+        if (tracker.onActivityResumed("com.whatsapp", "Conversation", 15_040L)) launches++
+
+        assertEquals(1, launches)
+
+        // Now user goes to Home launcher and re-opens WhatsApp -> must count as 2nd launch!
+        tracker.onActivityStopped("com.whatsapp", "Conversation", 20_000L)
+        tracker.onLauncherOrExternalBreak()
+        if (tracker.onActivityResumed("com.whatsapp", "HomeActivity", 22_000L)) launches++
+
+        assertEquals(2, launches)
+    }
 }

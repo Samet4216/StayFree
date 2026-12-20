@@ -262,6 +262,7 @@ object KuralDegerlendirici {
                 KuralModu.SESSION_LIMIT -> if (input.currentSessionMinutes >= matchingGroup.dailyLimitMinutes) {
                     "${matchingGroup.name} oturum limiti doldu"
                 } else null
+                KuralModu.ALLOWED_WINDOWS -> null
             }
             if (reason != null) {
                 return EngelKarari(
@@ -300,7 +301,27 @@ object KuralDegerlendirici {
             KuralModu.SCHEDULE -> if (isWithinTimeRange(minuteOfDay, rule.scheduleStartMinute, rule.scheduleEndMinute)) {
                 "Saat aralığı engeli (${formatMinute(rule.scheduleStartMinute)} - ${formatMinute(rule.scheduleEndMinute)})"
             } else null
+            KuralModu.ALLOWED_WINDOWS -> {
+                val windows = rule.allowedWindows
+                val isOpenNow = windows.any { isWithinTimeRange(minuteOfDay, it.startMinute, it.endMinute) }
+                if (isOpenNow) {
+                    null
+                } else {
+                    val nextWindow = findNextAllowedWindow(minuteOfDay, windows)
+                    if (nextWindow != null) {
+                        "Ödül penceresi kapalı • Açılış: ${formatMinute(nextWindow.startMinute)} - ${formatMinute(nextWindow.endMinute)}"
+                    } else {
+                        "Sadece belirli saatlerde açık • Şu an kapalı"
+                    }
+                }
+            }
         }
+    }
+
+    private fun findNextAllowedWindow(currentMinute: Int, windows: List<IzinPenceresi>): IzinPenceresi? {
+        if (windows.isEmpty()) return null
+        val sorted = windows.sortedBy { it.startMinute }
+        return sorted.firstOrNull { it.startMinute > currentMinute } ?: sorted.first()
     }
 
     private fun hostOf(value: String): String? {
