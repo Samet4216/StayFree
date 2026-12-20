@@ -554,7 +554,17 @@ object VerimlilikMotoru {
             }
         }
 
-        val baseSum = screenFreedomScore + impulseControlScore + circadianScore + habitBreakScore + disciplineScore
+        val knownBaseSum = screenFreedomScore + impulseControlScore +
+            (if (dayHourlyDataAvailable) circadianScore else 0) +
+            habitBreakScore + disciplineScore
+        val knownBaseMaximum = MAX_SCREEN_FREEDOM + MAX_IMPULSE_CONTROL +
+            (if (dayHourlyDataAvailable) MAX_CIRCADIAN else 0) +
+            MAX_HABIT_BREAK + MAX_DISCIPLINE
+        val baseSum = if (knownBaseMaximum < 1_000) {
+            (knownBaseSum * 1_000.0 / knownBaseMaximum).roundToInt()
+        } else {
+            knownBaseSum
+        }
         val netMod = modifiers.sumOf { it.pointsDelta }.coerceIn(-250, 160)
         val totalPoints = (baseSum + netMod).coerceIn(0, 1000)
 

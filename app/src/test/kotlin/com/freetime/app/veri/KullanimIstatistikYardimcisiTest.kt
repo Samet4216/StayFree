@@ -1,6 +1,8 @@
 package com.freetime.app.veri
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -29,5 +31,39 @@ class KullanimIstatistikYardimcisiTest {
             tracker.onActivityStopped("com.example.app", "MainActivity", 4_000L)
         )
         assertNull(tracker.onActivityStopped("com.example.app", "MainActivity", 6_000L))
+    }
+
+    @Test
+    fun longForegroundIntervalsAreKeptAndClippedOnlyToTheRequestedRange() {
+        val hourMillis = 60L * 60L * 1_000L
+        val interval = ForegroundUsageInterval(
+            packageName = "com.example.app",
+            startMillis = 0L,
+            endMillis = 10L * hourMillis
+        )
+
+        assertEquals(
+            ForegroundUsageInterval("com.example.app", 2L * hourMillis, 9L * hourMillis),
+            interval.clippedTo(2L * hourMillis, 9L * hourMillis)
+        )
+    }
+
+    @Test
+    fun largeEventAndAggregatedUsageMismatchUsesStatsAndMarksHourlyDataUnreliable() {
+        val result = reconcileUsageDuration(
+            eventMillis = 19L * 60L * 60L * 1_000L,
+            statsMillis = 7L * 60L * 60L * 1_000L
+        )
+
+        assertEquals(7L * 60L * 60L * 1_000L, result.totalMillis)
+        assertFalse(result.hourlyDataReliable)
+    }
+
+    @Test
+    fun smallUsageMismatchKeepsEventTimingForHourlyData() {
+        val result = reconcileUsageDuration(eventMillis = 119_000L, statsMillis = 120_000L)
+
+        assertEquals(119_000L, result.totalMillis)
+        assertTrue(result.hourlyDataReliable)
     }
 }

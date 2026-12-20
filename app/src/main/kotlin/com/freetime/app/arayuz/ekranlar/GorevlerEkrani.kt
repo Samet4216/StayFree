@@ -467,7 +467,8 @@ fun GorevlerEkrani(
                         MathScoreRow(
                             label = "Biyolojik Saat (Gece/Sabah Koruması)",
                             score = summary.breakdown.circadianScore,
-                            max = VerimlilikMotoru.MAX_CIRCADIAN
+                            max = VerimlilikMotoru.MAX_CIRCADIAN,
+                            available = todayHourlyDataAvailable
                         )
                         MathScoreRow(
                             label = "Alışkanlık Kırma & Göç Koruması",
@@ -857,15 +858,24 @@ fun GorevlerEkrani(
 }
 
 @Composable
-private fun MathScoreRow(label: String, score: Int, max: Int) {
-    val ratio = (score.toFloat() / max.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+private fun MathScoreRow(label: String, score: Int, max: Int, available: Boolean = true) {
+    val ratio = if (available) {
+        (score.toFloat() / max.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MetinIkincil)
-            Text("$score / $max", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = OrmanVurgu)
+            Text(
+                text = if (available) "$score / $max" else "Veri yok",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (available) OrmanVurgu else MetinSoluk
+            )
         }
         Box(
             modifier = Modifier
@@ -874,13 +884,15 @@ private fun MathScoreRow(label: String, score: Int, max: Int) {
                 .clip(RoundedCornerShape(2.dp))
                 .background(YuzeyKartiYukseltilmis)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(ratio.coerceIn(0.03f, 1f))
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(OrmanVurgu)
-            )
+            if (available && ratio > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(ratio.coerceIn(0.03f, 1f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(OrmanVurgu)
+                )
+            }
         }
     }
 }
@@ -1765,7 +1777,7 @@ private fun VerimlilikTakvimiKarti(
                             val tierColor = displayScore?.let(::gunPuanRengi) ?: MetinSoluk
                             val cellBg = when {
                                 isFuture -> YuzeyKarti
-                                displayScore != null -> tierColor.copy(alpha = 0.28f)
+                                displayScore != null -> tierColor.copy(alpha = 0.46f)
                                 else -> YuzeyKartiYukseltilmis
                             }
                             val scoreColor = if (displayScore != null) tierColor else MetinSoluk
@@ -1782,7 +1794,7 @@ private fun VerimlilikTakvimiKarti(
                                         isToday -> Modifier.border(1.2.dp, OrmanVurgu, RoundedCornerShape(10.dp))
                                         displayScore != null -> Modifier.border(
                                             0.75.dp,
-                                            tierColor.copy(alpha = 0.65f),
+                                            tierColor.copy(alpha = 0.9f),
                                             RoundedCornerShape(10.dp)
                                         )
                                         else -> Modifier.border(0.5.dp, InceCerceve, RoundedCornerShape(10.dp))

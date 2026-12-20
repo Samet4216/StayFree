@@ -363,6 +363,28 @@ class VerimlilikMotoruTest {
     }
 
     @Test
+    fun unavailableHourlyDataIsExcludedFromTheTotalInsteadOfScoringZero() {
+        val result = VerimlilikMotoru.evaluateDayScore(
+            state = UygulamaDurumu(),
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 60),
+            dayTotalMinutes = 60,
+            past7DayAvgTotalMinutes = 420.0,
+            past7DayAvgByPkg = emptyMap(),
+            dayResistedCount = 0,
+            dayEmergencyCount = 0,
+            dayIncognitoBlocked = 0,
+            dayHourlyDataAvailable = false
+        )
+        val knownCategoryPoints = result.breakdown.screenFreedomScore +
+            result.breakdown.impulseControlScore +
+            result.breakdown.habitBreakScore +
+            result.breakdown.disciplineScore
+
+        assertEquals(0, result.breakdown.circadianScore)
+        assertTrue(result.points - result.breakdown.netModifierPoints > knownCategoryPoints)
+    }
+
+    @Test
     fun lowHistoryUsageDoesNotTriggerUsageShiftReport() {
         val result = VerimlilikMotoru.evaluateDayScore(
             state = UygulamaDurumu(),

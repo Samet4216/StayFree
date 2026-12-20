@@ -437,11 +437,38 @@ fun AnaEkran(
                             .fillMaxWidth()
                             .padding(top = 16.dp)
                     ) {
-                        SaatlikKullanimGrafigi(
-                            points = report.hourlyPoints,
-                            selectedHour = selectedHour,
-                            onSelectHour = { h -> selectedHour = if (selectedHour == h) null else h }
-                        )
+                        when {
+                            isLoadingReport -> Text(
+                                text = "Kullanım verileri yükleniyor...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MetinIkincil
+                            )
+                            !report.hourlyDataAvailable -> Text(
+                                text = "Saatlik grafik için yeterli olay kaydı yok. Toplam süre uygulama kullanım istatistiklerinden alındı; eksik saatler tahmin edilmedi.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MetinIkincil
+                            )
+                            report.hourlyPoints.none { it.minutes > 0f } -> Text(
+                                text = "Bu aralıkta saatlik kullanım kaydı yok.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MetinIkincil
+                            )
+                            else -> {
+                                if (startDate != endDate) {
+                                    Text(
+                                        text = "Saatlik çubuklar seçilen aralığın günlük ortalamasıdır.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MetinIkincil,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
+                                SaatlikKullanimGrafigi(
+                                    points = report.hourlyPoints,
+                                    selectedHour = selectedHour,
+                                    onSelectHour = { h -> selectedHour = if (selectedHour == h) null else h }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -515,7 +542,7 @@ fun AnaEkran(
         }
 
         // Per-Hour App Breakdown (shown cleanly when user taps a dot on the Hourly Graph)
-        val activeHour = if (showHourlyGraph) selectedHour else null
+        val activeHour = if (showHourlyGraph && report.hourlyDataAvailable) selectedHour else null
         if (activeHour != null) {
             val hourApps = report.appsByHour[activeHour].orEmpty()
             val nextHour = (activeHour + 1) % 24

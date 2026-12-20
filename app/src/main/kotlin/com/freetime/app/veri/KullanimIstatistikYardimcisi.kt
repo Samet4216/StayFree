@@ -17,12 +17,43 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 internal data class ForegroundUsageInterval(
     val packageName: String,
     val startMillis: Long,
     val endMillis: Long
 )
+
+internal fun ForegroundUsageInterval.clippedTo(
+    rangeStartMillis: Long,
+    rangeEndMillis: Long
+): ForegroundUsageInterval? {
+    val clippedStart = startMillis.coerceAtLeast(rangeStartMillis)
+    val clippedEnd = endMillis.coerceAtMost(rangeEndMillis)
+    return if (clippedEnd > clippedStart) {
+        copy(startMillis = clippedStart, endMillis = clippedEnd)
+    } else {
+        null
+    }
+}
+
+internal data class UsageDurationReconciliation(
+    val totalMillis: Long,
+    val hourlyDataReliable: Boolean
+)
+
+internal fun reconcileUsageDuration(
+    eventMillis: Long,
+    statsMillis: Long
+): UsageDurationReconciliation {
+    val discrepancyMillis = abs(statsMillis - eventMillis)
+    return if (discrepancyMillis <= 60_000L) {
+        UsageDurationReconciliation(eventMillis, hourlyDataReliable = true)
+    } else {
+        UsageDurationReconciliation(statsMillis, hourlyDataReliable = false)
+    }
+}
 
 internal class ForegroundUsageTracker {
     private val activeActivitiesByPackage = mutableMapOf<String, MutableMap<String, Long>>()
@@ -197,6 +228,21 @@ object KullanimIstatistikYardimcisi {
             val event = UsageEvents.Event()
             val foregroundTracker = ForegroundUsageTracker()
 
+            fun addInterval(interval: ForegroundUsageInterval) {
+                val boundedInterval = interval.clippedTo(startMs, endMs) ?: return
+                val duration = boundedInterval.endMillis - boundedInterval.startMillis
+                usageByPkg[boundedInterval.packageName] =
+                    (usageByPkg[boundedInterval.packageName] ?: 0L) + duration
+                accumulateHourly(
+                    boundedInterval.packageName,
+                    boundedInterval.startMillis,
+                    boundedInterval.endMillis,
+                    zone,
+                    hourlyMs,
+                    hourlyAppMs
+                )
+            }
+
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
                 if (event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) {
@@ -226,32 +272,14 @@ object KullanimIstatistikYardimcisi {
                             event.timeStamp
                         )
                         if (interval != null) {
-                            val dur = (interval.endMillis - interval.startMillis).coerceAtMost(4 * 3600_000L)
-                            usageByPkg[pkg] = (usageByPkg[pkg] ?: 0L) + dur
-                            accumulateHourly(
-                                pkg,
-                                interval.startMillis,
-                                interval.startMillis + dur,
-                                zone,
-                                hourlyMs,
-                                hourlyAppMs
-                            )
+                            addInterval(interval)
                         }
                     }
                 }
             }
 
             foregroundTracker.closeOpenIntervals(endMs).forEach { interval ->
-                val dur = (interval.endMillis - interval.startMillis).coerceAtMost(2 * 3600_000L)
-                usageByPkg[interval.packageName] = (usageByPkg[interval.packageName] ?: 0L) + dur
-                accumulateHourly(
-                    interval.packageName,
-                    interval.startMillis,
-                    interval.startMillis + dur,
-                    zone,
-                    hourlyMs,
-                    hourlyAppMs
-                )
+                addInterval(interval)
             }
 
             val statsByPkg = mutableMapOf<String, Long>()
@@ -274,12 +302,11 @@ object KullanimIstatistikYardimcisi {
 
             for ((pkg, statsMillis) in statsByPkg) {
                 val eventMillis = usageByPkg[pkg] ?: 0L
-                if (statsMillis > eventMillis) {
+                val reconciliation = reconcileUsageDuration(eventMillis, statsMillis)
+                if (!reconciliation.hourlyDataReliable) {
                     hourlyDataAvailable = false
                 }
-                if (statsMillis > eventMillis) {
-                    usageByPkg[pkg] = statsMillis
-                }
+                usageByPkg[pkg] = reconciliation.totalMillis
             }
             if (usageByPkg.isEmpty() && statsByPkg.isEmpty() && stats != null) {
                 hourlyDataAvailable = true
@@ -316,7 +343,7 @@ object KullanimIstatistikYardimcisi {
         val divisor = daysCount.coerceAtLeast(1).toFloat()
         val hourlyPoints = (0..23).map { hour ->
             val avgMinutes = (hourlyMs[hour] / 60_000f) / divisor
-            SaatlikKullanimNoktasi(hour = hour, minutes = avgMinutes.coerceAtMost(60f))
+            SaatlikKullanimNoktasi(hour = hour, minutes = avgMinutes)
         }
 
         val appsByHour = (0..23).associateWith { hour ->
