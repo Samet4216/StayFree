@@ -473,7 +473,7 @@ fun GorevlerEkrani(
                             available = todayHourlyDataAvailable
                         )
                         MathScoreRow(
-                            label = "Gündüz En Aktif Saat Azaltması",
+                            label = "Telefonsuz Odak Saatleri (Gündüz)",
                             score = summary.breakdown.peakDayHourScore,
                             max = VerimlilikMotoru.MAX_PEAK_DAY_HOUR,
                             available = todayHourlyDataAvailable
@@ -1996,7 +1996,7 @@ private fun GunDetaySheet(
                             )
                             MathScoreRow("Ekran Özgürlüğü & Toplam Süre", sc.breakdown.screenFreedomScore, VerimlilikMotoru.MAX_SCREEN_FREEDOM)
                             MathScoreRow("Gece Koruması (00:00 - 06:00)", sc.breakdown.circadianScore, VerimlilikMotoru.MAX_CIRCADIAN)
-                            MathScoreRow("Gündüz En Aktif Saat Azaltması", sc.breakdown.peakDayHourScore, VerimlilikMotoru.MAX_PEAK_DAY_HOUR)
+                            MathScoreRow("Telefonsuz Odak Saatleri", sc.breakdown.peakDayHourScore, VerimlilikMotoru.MAX_PEAK_DAY_HOUR)
                             MathScoreRow("Refleks & Mikro-Kontrol", sc.breakdown.impulseControlScore, VerimlilikMotoru.MAX_IMPULSE_CONTROL)
                             MathScoreRow("Alışkanlık, Kural & Görev", sc.breakdown.disciplineScore, VerimlilikMotoru.MAX_DISCIPLINE)
                             if (sc.breakdown.modifiers.isNotEmpty()) {

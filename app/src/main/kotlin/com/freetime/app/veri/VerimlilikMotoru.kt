@@ -110,7 +110,7 @@ object VerimlilikMotoru {
 
     private const val XP_PER_LEVEL = 250
     const val REVEAL_HOUR = 21
-    const val CURRENT_SCORING_VERSION = 3
+    const val CURRENT_SCORING_VERSION = 4
 
     const val MAX_SCREEN_FREEDOM = 250
     const val MAX_CIRCADIAN = 150
@@ -318,30 +318,30 @@ object VerimlilikMotoru {
             )
         }
 
-        // Agir ekran suresi cezalari (6s+, 8s+, 10s+)
+        // Dengeli agir ekran suresi cezalari (6s+, 8s+, 10s+)
         when {
             dayTotalMinutes >= 600 -> modifiers += OdulCezaKalemi(
-                title = "Aşırı Bağımlılık Günü (10+ saat)",
-                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı ağır ceza getirdi",
-                pointsDelta = -340
+                title = "Aşırı Ekran Günü (10+ saat)",
+                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı",
+                pointsDelta = -110
             )
             dayTotalMinutes >= 480 -> modifiers += OdulCezaKalemi(
-                title = "Kritik Ekran Aşımı (8+ saat)",
-                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı kritik eşiği aştı",
-                pointsDelta = -220
+                title = "Yüksek Ekran Aşımı (8+ saat)",
+                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı",
+                pointsDelta = -70
             )
             dayTotalMinutes >= 360 -> modifiers += OdulCezaKalemi(
-                title = "Ağır Ekran Yükü (6+ saat)",
-                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı yüksek",
-                pointsDelta = -120
+                title = "Uzun Ekran Yükü (6+ saat)",
+                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı",
+                pointsDelta = -35
             )
         }
 
-        // Ani kullanim sicramasi cezasi (Ornegin 4 saat ortalama varken bir anda 10 saat bakmak)
+        // Dengeli ani kullanim sicramasi cezasi (ortalamaya gore %50+ ve +90 dk sicrama)
         if (past7DayAvgTotalMinutes >= 30.0) {
             val extraOverAvg = dayTotalMinutes - past7DayAvgTotalMinutes
             if (dayTotalMinutes >= past7DayAvgTotalMinutes * 1.50 && extraOverAvg >= 90.0) {
-                val spikePenalty = (-(extraOverAvg * 0.70).roundToInt()).coerceIn(-200, -80)
+                val spikePenalty = (-(extraOverAvg * 0.22).roundToInt()).coerceIn(-65, -25)
                 modifiers += OdulCezaKalemi(
                     title = "Ani Kullanım Sıçraması",
                     detail = "7 günlük ortalaman ${past7DayAvgTotalMinutes.roundToInt()} dk iken bugün $dayTotalMinutes dk (+${extraOverAvg.roundToInt()} dk)",
@@ -427,22 +427,52 @@ object VerimlilikMotoru {
             .sumOf { it.minutes.toDouble() }
         val circadianScore = (MAX_CIRCADIAN - (nightMinutes * 1.5).roundToInt()).coerceIn(0, MAX_CIRCADIAN)
 
-        // 3B) Gunduz En Aktif Saat Azaltmasi (06:00-23:59): En yogun gunduz saati azaldikca 150'ye cikar
-        val daytimePeakPoint = dayHourlyPoints
-            .filter { it.hour in 6..23 }
-            .maxByOrNull { it.minutes }
-        val peakDayMin = daytimePeakPoint?.minutes?.toDouble() ?: 0.0
-        val peakDayHourScore = if (hasHourlyContext && dayHourlyPoints.isNotEmpty()) {
-            when {
-                peakDayMin <= 15.0 -> MAX_PEAK_DAY_HOUR
-                peakDayMin <= 30.0 -> (90.0 + 60.0 * ((30.0 - peakDayMin) / 15.0)).roundToInt()
-                peakDayMin <= 45.0 -> (25.0 + 65.0 * ((45.0 - peakDayMin) / 15.0)).roundToInt()
-                peakDayMin < 52.0 -> (25.0 * ((52.0 - peakDayMin) / 7.0)).roundToInt()
+        // 3B) Telefonsuz Kesintisiz Odak (Gunduz 06:00-23:59):
+        // En uzun kesintisiz telefonsuz saat blogu (0..90 puan) + toplam ekransiz saat sayisi (0..60 puan) = 150
+        val daytimeHours = dayHourlyPoints.filter { it.hour in 6..23 }.sortedBy { it.hour }
+        var longestPhoneFreeBlock = 0
+        val peakDayHourScore = if (hasHourlyContext && daytimeHours.isNotEmpty()) {
+            val cleanHours = daytimeHours.count { it.minutes <= 2f }
+            var currentBlock = 0
+            for (pt in daytimeHours) {
+                if (pt.minutes <= 2f) {
+                    currentBlock++
+                    if (currentBlock > longestPhoneFreeBlock) longestPhoneFreeBlock = currentBlock
+                } else {
+                    currentBlock = 0
+                }
+            }
+            val blockPart = when {
+                longestPhoneFreeBlock >= 4 -> 90
+                longestPhoneFreeBlock == 3 -> 70
+                longestPhoneFreeBlock == 2 -> 45
+                longestPhoneFreeBlock == 1 -> 20
                 else -> 0
-            }.coerceIn(0, MAX_PEAK_DAY_HOUR)
+            }
+            val countPart = ((cleanHours.coerceAtMost(8) / 8.0) * 60.0).roundToInt()
+            (blockPart + countPart).coerceIn(0, MAX_PEAK_DAY_HOUR)
         } else {
             (MAX_PEAK_DAY_HOUR * (screenFreedomScore.toDouble() / MAX_SCREEN_FREEDOM)).roundToInt()
         }
+
+        if (hasHourlyContext && daytimeHours.isNotEmpty()) {
+            if (isHealthyScreenDay && longestPhoneFreeBlock >= 4) {
+                modifiers += OdulCezaKalemi(
+                    title = "Kesintisiz Odak Bloğu ($longestPhoneFreeBlock saat)",
+                    detail = "Gündüz aralıksız $longestPhoneFreeBlock saat telefonsuz kaldın",
+                    pointsDelta = +25
+                )
+            } else if (longestPhoneFreeBlock == 0 && dayTotalMinutes >= 90) {
+                modifiers += OdulCezaKalemi(
+                    title = "Kesintisiz Odak Yok",
+                    detail = "Gündüz aralıksız 1 saat bile telefonsuz kalamadın",
+                    pointsDelta = -25
+                )
+            }
+        }
+
+        val daytimePeakPoint = daytimeHours.maxByOrNull { it.minutes }
+        val peakDayMin = daytimePeakPoint?.minutes?.toDouble() ?: 0.0
 
         if (hasHourlyContext && dayHourlyPoints.isNotEmpty()) {
             val morningMinutes = dayHourlyPoints
@@ -452,14 +482,14 @@ object VerimlilikMotoru {
                 modifiers += OdulCezaKalemi(
                     title = "Sabah Dopamin Tuzağı",
                     detail = "Sabah 06:00 - 08:00 arası ${morningMinutes.roundToInt()} dk ekran",
-                    pointsDelta = -25
+                    pointsDelta = -15
                 )
             }
             if (daytimePeakPoint != null && peakDayMin >= 45.0) {
                 modifiers += OdulCezaKalemi(
                     title = "Tünel Kaydırma (Binge) Blok",
                     detail = "%02d:00 saatinde ${peakDayMin.roundToInt()} dk kesintisiz ekran".format(daytimePeakPoint.hour),
-                    pointsDelta = -35
+                    pointsDelta = -20
                 )
             }
         }
@@ -574,12 +604,12 @@ object VerimlilikMotoru {
         }
         val disciplineScore = (habitBreakScore + ruleQuestPart).coerceIn(0, MAX_DISCIPLINE)
 
-        // Kisa video / akis (Reels, Shorts, Kesfet, Spotlight, X Sana Ozel) TANE HESABI ceza!
+        // Kisa video / akis (Reels, Shorts, Kesfet, Spotlight, X Sana Ozel) TANE HESABI ceza (-2 puan/adet)
         if (dayShortFeedAttempts > 0) {
-            val shortPenalty = -(dayShortFeedAttempts * 25).coerceAtMost(250)
+            val shortPenalty = -(dayShortFeedAttempts * 2).coerceAtMost(60)
             modifiers += OdulCezaKalemi(
                 title = "Kısa Video / Akış İhlali ($dayShortFeedAttempts adet)",
-                detail = "Reels/Shorts/Keşfet girişi • adet başı -25 puan",
+                detail = "Reels/Shorts/Keşfet girişi • adet başı -2 puan",
                 pointsDelta = shortPenalty
             )
         }
@@ -594,22 +624,22 @@ object VerimlilikMotoru {
             if (dayEmergencyCount > 0) {
                 modifiers += OdulCezaKalemi(
                     title = "Acil Durum İhlali ($dayEmergencyCount adet)",
-                    detail = "$dayEmergencyCount kez kural kilidini açtın • adet başı -75 puan",
-                    pointsDelta = -(dayEmergencyCount * 75).coerceAtMost(225)
+                    detail = "$dayEmergencyCount kez kural kilidini açtın • adet başı -30 puan",
+                    pointsDelta = -(dayEmergencyCount * 30).coerceAtMost(120)
                 )
             }
             if (dayIncognitoBlocked > 0) {
                 modifiers += OdulCezaKalemi(
                     title = "Gizli Sekme Denemesi ($dayIncognitoBlocked adet)",
-                    detail = "$dayIncognitoBlocked kez gizli sekme engellendi • adet başı -60 puan",
-                    pointsDelta = -(dayIncognitoBlocked * 60).coerceAtMost(180)
+                    detail = "$dayIncognitoBlocked kez gizli sekme engellendi • adet başı -25 puan",
+                    pointsDelta = -(dayIncognitoBlocked * 25).coerceAtMost(100)
                 )
             }
         }
 
         val baseSum = screenFreedomScore + impulseControlScore + circadianScore +
             peakDayHourScore + disciplineScore
-        val netMod = modifiers.sumOf { it.pointsDelta }.coerceIn(-500, 120)
+        val netMod = modifiers.sumOf { it.pointsDelta }.coerceIn(-280, 120)
         val totalPoints = (baseSum + netMod).coerceIn(0, 1000)
 
         return GunVerimlilikSonucu(
