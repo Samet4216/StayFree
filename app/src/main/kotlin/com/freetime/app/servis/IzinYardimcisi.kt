@@ -16,7 +16,8 @@ data class IzinDurumu(
     val notificationListenerEnabled: Boolean,
     val usageStatsGranted: Boolean,
     val overlayGranted: Boolean,
-    val batteryOptimizationIgnored: Boolean = false
+    val batteryOptimizationIgnored: Boolean = false,
+    val notificationsGranted: Boolean = true
 ) {
     val allCoreGranted: Boolean
         get() = accessibilityEnabled && notificationListenerEnabled && usageStatsGranted && overlayGranted
@@ -37,7 +38,8 @@ object IzinYardimcisi {
         notificationListenerEnabled = isNotificationListenerEnabled(context),
         usageStatsGranted = isUsageStatsGranted(context),
         overlayGranted = Settings.canDrawOverlays(context),
-        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context)
+        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context),
+        notificationsGranted = BildirimYardimcisi.canPost(context)
     )
 
     fun isAccessibilityEnabled(context: Context): Boolean {
@@ -138,5 +140,15 @@ object IzinYardimcisi {
             Uri.parse("package:${context.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+    }
+
+    fun openNotificationSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            openAppDetailsSettings(context)
+        }
     }
 }

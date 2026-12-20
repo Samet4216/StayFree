@@ -235,7 +235,7 @@ fun NotlarEkrani(
                     onClick = {
                         onAddNote(
                             GunlukNot(
-                                dateIso = today.toString(),
+                                dateIso = LocalDate.now().toString(),
                                 content = noteText.trim()
                             )
                         )

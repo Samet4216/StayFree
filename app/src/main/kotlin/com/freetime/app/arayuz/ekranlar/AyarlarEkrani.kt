@@ -1,6 +1,8 @@
 package com.freetime.app.arayuz.ekranlar
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +64,7 @@ import com.freetime.app.veri.VeriDeposu
 import com.freetime.app.veri.YedeklemeYardimcisi
 import com.freetime.app.arayuz.tema.DarkHackerPaleti
 import com.freetime.app.arayuz.tema.SafePembePaleti
+import com.freetime.app.arayuz.tema.VurguSecenekleri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,11 +91,11 @@ import com.freetime.app.arayuz.tema.MetinIkincil
 fun AyarlarEkrani(
     state: UygulamaDurumu,
     permissionStatus: IzinDurumu,
+    onRefreshPermissions: () -> Unit = {},
     onOpenDrawer: () -> Unit,
     onUpdateSettings: ((UygulamaAyarlari) -> UygulamaAyarlari) -> Unit,
     onSaveMessage: (OzelMesaj) -> Unit,
     onDeleteMessage: (String) -> Unit,
-    onExportJson: () -> String,
     onImportJson: (String) -> Boolean
 ) {
     val context = LocalContext.current
@@ -102,6 +105,15 @@ fun AyarlarEkrani(
     var isCreatingNew by remember { mutableStateOf(false) }
     var showSideloadHelp by remember { mutableStateOf(false) }
     var isPackaging by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        onRefreshPermissions()
+        if (!granted) {
+            IzinYardimcisi.openNotificationSettings(context)
+        }
+    }
 
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -187,6 +199,50 @@ fun AyarlarEkrani(
                     },
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        if (settings.theme == UygulamaTemasi.DARK) {
+            item {
+                CamKart(cornerRadius = 18.dp, contentPadding = 14.dp, modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Vurgu Rengi", style = MaterialTheme.typography.bodyMedium, color = MetinIkincil)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            VurguSecenekleri.forEach { opt ->
+                                val selected = settings.accentTheme == opt.id
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onUpdateSettings { it.copy(accentTheme = opt.id) } }
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(opt.renk)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) MetinAna else Color.Transparent,
+                                                shape = CircleShape
+                                            )
+                                    )
+                                    Text(
+                                        text = opt.ad,
+                                        fontSize = 10.sp,
+                                        color = if (selected) MetinAna else MetinSoluk
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -358,6 +414,21 @@ fun AyarlarEkrani(
                             onCheckedChange = { checked -> onUpdateSettings { it.copy(requireEmergencyReason = checked) } }
                         )
                     }
+                    YumusakAyirici()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("%80 Limit Uyarısı", style = MaterialTheme.typography.bodyLarge, color = MetinAna)
+                            Text("Günlük uygulama limitine yaklaşınca bildir", style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+                        }
+                        YesilAnahtar(
+                            checked = settings.warnAt80Percent,
+                            onCheckedChange = { checked -> onUpdateSettings { it.copy(warnAt80Percent = checked) } }
+                        )
+                    }
                 }
             }
         }
@@ -388,6 +459,16 @@ fun AyarlarEkrani(
                     YumusakAyirici()
                     SettingPermissionItem("Pil Optimizasyonu Muafiyeti", permissionStatus.batteryOptimizationIgnored) {
                         IzinYardimcisi.openBatteryOptimizationSettings(context)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        YumusakAyirici()
+                        SettingPermissionItem("Bildirim İzni (Uyarılar & 21:00)", permissionStatus.notificationsGranted) {
+                            if (permissionStatus.notificationsGranted) {
+                                IzinYardimcisi.openNotificationSettings(context)
+                            } else {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(2.dp))

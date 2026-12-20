@@ -184,4 +184,105 @@ class KuralDegerlendiriciTest {
 
         assertNull(decision)
     }
+
+    @Test
+    fun multipleMatchingWebRulesDoNotShadowTriggeredSecondRule() {
+        val inactiveSchedule = EngelKurali(
+            targetType = KuralHedefTuru.WEBSITE,
+            targetValue = "example.com",
+            displayName = "Example Schedule",
+            mode = KuralModu.SCHEDULE,
+            scheduleStartMinute = 2 * 60,
+            scheduleEndMinute = 3 * 60
+        )
+        val activeKeyword = EngelKurali(
+            targetType = KuralHedefTuru.KEYWORD,
+            targetValue = "shorts",
+            displayName = "Shorts Keyword",
+            mode = KuralModu.FULL_BLOCK
+        )
+        val noonMillis = java.time.LocalDate.of(2026, 12, 20)
+            .atTime(12, 0)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+
+        val decision = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://example.com/shorts",
+                nowMillis = noonMillis
+            ),
+            UygulamaDurumu(rules = listOf(inactiveSchedule, activeKeyword))
+        )
+
+        assertNotNull(decision)
+        assertEquals(KuralHedefTuru.KEYWORD, decision!!.targetType)
+    }
+
+    @Test
+    fun websiteDailyLimitUsesWebsiteUsageInsteadOfChromeTotal() {
+        val nowMillis = java.time.LocalDate.of(2026, 12, 20)
+            .atTime(15, 0)
+            .atZone(java.time.ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val rule = EngelKurali(
+            targetType = KuralHedefTuru.WEBSITE,
+            targetValue = "news.com",
+            displayName = "news.com",
+            mode = KuralModu.DAILY_LIMIT,
+            dailyLimitMinutes = 15
+        )
+        val underLimitState = UygulamaDurumu(
+            rules = listOf(rule),
+            websiteUsage = listOf(WebSiteKullanimKaydi("2026-12-20", "news.com", 5 * 60_000L))
+        )
+        val overLimitState = UygulamaDurumu(
+            rules = listOf(rule),
+            websiteUsage = listOf(WebSiteKullanimKaydi("2026-12-20", "news.com", 16 * 60_000L))
+        )
+
+        val underDecision = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://news.com/world",
+                nowMillis = nowMillis,
+                todayAppUsageMinutes = mapOf("com.android.chrome" to 120)
+            ),
+            underLimitState
+        )
+        val overDecision = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://news.com/world",
+                nowMillis = nowMillis,
+                todayAppUsageMinutes = mapOf("com.android.chrome" to 120)
+            ),
+            overLimitState
+        )
+
+        assertNull(underDecision)
+        assertNotNull(overDecision)
+    }
+
+    @Test
+    fun activeModeWithBlockWebsitesBlocksChromeUrls() {
+        val mode = OzelMod(
+            id = "focus_web",
+            name = "Web Kapalı",
+            blockWebsites = true,
+            active = true
+        )
+        val decision = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://reddit.com/r/all"
+            ),
+            UygulamaDurumu(modes = listOf(mode))
+        )
+
+        assertNotNull(decision)
+        assertEquals(KuralHedefTuru.WEBSITE, decision!!.targetType)
+    }
 }

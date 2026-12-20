@@ -130,17 +130,28 @@ object YedeklemeYardimcisi {
     @Suppress("DEPRECATION")
     private fun saveLegacyFile(context: Context, fileName: String, htmlContent: String): YedekSonucu {
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val dir = File(downloads, FOLDER_NAME)
-        val targetDir = if (dir.exists() || dir.mkdirs()) {
-            dir
-        } else {
-            File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FOLDER_NAME).apply { mkdirs() }
+        val publicDir = File(downloads, FOLDER_NAME)
+        val writtenPublic = runCatching {
+            if (publicDir.exists() || publicDir.mkdirs()) {
+                File(publicDir, fileName).writeText(htmlContent, Charsets.UTF_8)
+                true
+            } else false
+        }.getOrDefault(false)
+
+        if (writtenPublic) {
+            return YedekSonucu(
+                success = true,
+                displayPath = "Download/$FOLDER_NAME/$fileName",
+                fileName = fileName
+            )
         }
-        val outFile = File(targetDir, fileName)
-        outFile.writeText(htmlContent, Charsets.UTF_8)
+
+        val fallbackDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FOLDER_NAME).apply { mkdirs() }
+        val fallbackFile = File(fallbackDir, fileName)
+        fallbackFile.writeText(htmlContent, Charsets.UTF_8)
         return YedekSonucu(
             success = true,
-            displayPath = "Download/$FOLDER_NAME/$fileName",
+            displayPath = fallbackFile.absolutePath,
             fileName = fileName
         )
     }
@@ -191,7 +202,7 @@ object YedeklemeYardimcisi {
         val emergencyCount = todayEvents.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED }
         val activeRulesCount = state.rules.count { it.enabled }
 
-        val safeEmbeddedJson = rawJson.replace("</script>", "<\\/script>")
+        val safeEmbeddedJson = rawJson.replace(Regex("</script>", RegexOption.IGNORE_CASE), "<\\/script>")
 
         val sb = StringBuilder(8192)
         sb.append(
@@ -308,7 +319,8 @@ object YedeklemeYardimcisi {
             sb.append("<div class=\"sub\">Henüz görev eklenmedi.</div>")
         } else {
             state.quests.take(25).forEach { q ->
-                val badge = when (q.manualAnswer ?: if (q.manualCompleted) true else null) {
+                val resolvedOutcome = q.outcomeCompleted ?: q.manualAnswer ?: if (q.manualCompleted) true else null
+                val badge = when (resolvedOutcome) {
                     true -> "<span class=\"badge b-green\">Tamamlandı</span>"
                     false -> "<span class=\"badge b-red\">Yapılmadı</span>"
                     null -> "<span class=\"badge b-amber\">Takipte</span>"

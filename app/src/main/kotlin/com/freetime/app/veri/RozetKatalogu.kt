@@ -95,10 +95,13 @@ object RozetKatalogu {
         cat: RozetKategorisi,
         rarity: Nadirlik,
         current: Int,
-        target: Int
+        target: Int,
+        persistedUnlockedIds: Set<String> = emptySet()
     ): RozetOgesi {
         val safeTarget = target.coerceAtLeast(1)
-        val clamped = current.coerceIn(0, safeTarget)
+        val wasPersisted = id in persistedUnlockedIds
+        val effectiveUnlocked = wasPersisted || current >= safeTarget
+        val clamped = if (effectiveUnlocked) safeTarget else current.coerceIn(0, safeTarget)
         return RozetOgesi(
             id = id,
             title = title,
@@ -107,7 +110,7 @@ object RozetKatalogu {
             rarity = rarity,
             current = clamped,
             target = safeTarget,
-            unlocked = current >= safeTarget
+            unlocked = effectiveUnlocked
         )
     }
 
@@ -116,6 +119,7 @@ object RozetKatalogu {
      * across 5 rarity tiers (Sıradan, Nadir, Destansı, Efsanevi, Mitik).
      */
     fun evaluateAll(m: RozetMetrikleri): List<RozetOgesi> {
+        val persisted = m.state.unlockedBadgeIds
         val list = mutableListOf<RozetOgesi>()
 
         // =========================================================================
@@ -283,9 +287,13 @@ object RozetKatalogu {
             Triple(960, "Mükemmel Denge", Nadirlik.MITIK),
             Triple(990, "Kusursuz Gün", Nadirlik.MITIK)
         )
-        val revealedPoints = if (m.isScoreRevealed && m.todayTotalMinutes > 0) m.efficiencyScore else 0
+        val bestHistoricalScore = m.state.dailyScoreSnapshots.maxOfOrNull { it.result.points } ?: 0
+        val revealedPoints = maxOf(
+            if (m.isScoreRevealed && m.todayTotalMinutes > 0) m.efficiencyScore else 0,
+            bestHistoricalScore
+        )
         effTiers.forEach { (score, title, rar) ->
-            list += make("eff_$score", title, "21:00 değerlendirmesinde $score+ puana ulaş", RozetKategorisi.VERIMLILIK, rar, revealedPoints, score)
+            list += make("eff_$score", title, "21:00 değerlendirmesinde $score+ puana ulaş", RozetKategorisi.VERIMLILIK, rar, revealedPoints, score, persisted)
         }
         val screenCaps = listOf(
             Triple(300, "5 Saat Altı", Nadirlik.SIRADAN),
@@ -392,7 +400,6 @@ object RozetKatalogu {
         val customGenMsg = if (m.state.messages.find { it.isDefault }?.body != defaultGenBody) 1 else 0
         val extraMsgs = m.state.messages.count { !it.isDefault && !it.isIncognitoDefault }
         val totalMsgs = m.state.messages.size
-        val maxMsgLen = m.state.messages.maxOfOrNull { it.body.length } ?: 0
         val boundRules = m.state.rules.count { it.customMessageId != null }
 
         list += make("m_gen", "Kendi Sesin", "Genel uyarı mesajını özelleştir", RozetKategorisi.MESAJLAR, Nadirlik.SIRADAN, customGenMsg, 1)
@@ -477,11 +484,20 @@ object RozetKatalogu {
         list += make("sp_web_15", "Web Haritacısı", "Chrome'da 15 farklı site kullanımını takip et", RozetKategorisi.OZEL, Nadirlik.NADIR, webDomainsTracked, 15)
         list += make("sp_web_30", "Dijital Pusula", "Chrome'da 30 farklı site kullanımını takip et", RozetKategorisi.OZEL, Nadirlik.DESTANSI, webDomainsTracked, 30)
         list += make("sp_full_setup", "Hazır Kale", "İzinler tam + gizli sekme açık + 1 kural + 1 görev", RozetKategorisi.OZEL, Nadirlik.NADIR, if (m.activeAllPermissions && incOn == 1 && m.appRulesCount >= 1 && m.totalQuestsCreated >= 1) 1 else 0, 1)
-        list += make("sp_minimal", "Dijital Denge", "En az 1 kural + 1 not + 1 görev + %70 verim", RozetKategorisi.OZEL, Nadirlik.DESTANSI, if (m.appRulesCount >= 1 && m.totalNotes >= 1 && m.totalQuestsCreated >= 1 && m.efficiencyScore >= 70) 1 else 0, 1)
-        list += make("sp_all_cats", "Çok Yönlü", "En az 6 farklı kategoriden rozet aç", RozetKategorisi.OZEL, Nadirlik.DESTANSI, list.filter { it.unlocked }.map { it.category }.distinct().size, 6)
+        list += make("sp_minimal", "Dijital Denge", "En az 1 kural + 1 not + 1 görev + 700+ verim puanı", RozetKategorisi.OZEL, Nadirlik.DESTANSI, if (m.appRulesCount >= 1 && m.totalNotes >= 1 && m.totalQuestsCreated >= 1 && revealedPoints >= 700) 1 else 0, 1, persisted)
+        list += make("sp_all_cats", "Çok Yönlü", "En az 6 farklı kategoriden rozet aç", RozetKategorisi.OZEL, Nadirlik.DESTANSI, list.filter { it.unlocked }.map { it.category }.distinct().size, 6, persisted)
 
-        // Meta collector achievements based on total unlocked so far (15 meta tiers -> total = 250!)
-        val unlockedBase = list.count { it.unlocked }
+        // Apply persisted unlocks to all base badges before computing meta collector achievements
+        for (i in list.indices) {
+            val b = list[i]
+            if (!b.unlocked && b.id in persisted) {
+                list[i] = b.copy(current = b.target, unlocked = true)
+            }
+        }
+
+        // Meta collector achievements (15 meta tiers -> total = 250!).
+        // Incrementally counts unlocked meta tiers too so meta_245 is mathematically reachable.
+        var runningUnlocked = list.count { it.unlocked }
         val metaTiers = listOf(
             Triple(5, "İlk Beşli", Nadirlik.SIRADAN),
             Triple(10, "Rozet Avcısı", Nadirlik.SIRADAN),
@@ -500,7 +516,9 @@ object RozetKatalogu {
             Triple(245, "FreeTime Ölümsüzü", Nadirlik.MITIK)
         )
         metaTiers.forEach { (cnt, title, rar) ->
-            list += make("meta_$cnt", title, "Toplam $cnt rozet kilidini aç", RozetKategorisi.OZEL, rar, unlockedBase, cnt)
+            val badge = make("meta_$cnt", title, "Toplam $cnt rozet kilidini aç", RozetKategorisi.OZEL, rar, runningUnlocked, cnt, persisted)
+            list += badge
+            if (badge.unlocked) runningUnlocked++
         }
 
         return list

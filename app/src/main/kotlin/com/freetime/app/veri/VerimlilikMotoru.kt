@@ -596,7 +596,7 @@ object VerimlilikMotoru {
     }
 
     private fun isAttentionAppPackage(packageName: String): Boolean {
-        val normalized = packageName.lowercase()
+        val normalized = packageName.lowercase(java.util.Locale.ROOT)
         return listOf(
             "instagram",
             "youtube",
@@ -746,9 +746,14 @@ object VerimlilikMotoru {
         val impulseXp = totalResistedAllTime * 12
         val todayImpulseXp = todayResistedCount * 12
         val efficiencyBonusXp = if (isScoreRevealed) (dayResult.points * 0.1).roundToInt() else 0
+        val pastEfficiencyBonusXp = state.dailyScoreSnapshots
+            .filter { it.dateIso != todayIso }
+            .sumOf { snap ->
+                ((snap.result.points * 0.1).roundToInt() * snap.result.breakdown.goalMultiplier).roundToInt()
+            }
         val todayEarnedXp =
             ((todayQuestXp + todayImpulseXp + efficiencyBonusXp) * goalMultiplier).roundToInt() - todayQuestPenaltyXp
-        val totalXp = (todayEarnedXp + pastQuestXp + (impulseXp - todayImpulseXp)).coerceAtLeast(0)
+        val totalXp = (todayEarnedXp + pastQuestXp + pastEfficiencyBonusXp + (impulseXp - todayImpulseXp)).coerceAtLeast(0)
 
         val level = 1 + (totalXp / XP_PER_LEVEL)
         val xpInLevel = totalXp % XP_PER_LEVEL

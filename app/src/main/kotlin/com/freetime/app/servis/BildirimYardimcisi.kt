@@ -32,7 +32,7 @@ object BildirimYardimcisi {
         manager.createNotificationChannel(channel)
     }
 
-    private fun canPost(context: Context): Boolean {
+    fun canPost(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             return ContextCompat.checkSelfPermission(
                 context,
@@ -46,7 +46,7 @@ object BildirimYardimcisi {
         if (!canPost(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_freetime)
             .setContentTitle("$appName limitine yaklaştın")
             .setContentText("Günlük limitinin dolmasına yaklaşık $remainingMinutes dk kaldı.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -61,7 +61,7 @@ object BildirimYardimcisi {
         if (!canPost(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_freetime)
             .setContentTitle("Acil durum süresi bitiyor")
             .setContentText("$targetName için geçici izin 1 dakika içinde kapanacak.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -76,7 +76,7 @@ object BildirimYardimcisi {
         if (!canPost(context)) return
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_freetime)
             .setContentTitle("Acil durum süresi doldu")
             .setContentText("$targetName tekrar kilitlendi.")
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -106,7 +106,7 @@ object BildirimYardimcisi {
             "Günlük verimlilik puanın açıklandı, görmek için dokun."
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_freetime)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

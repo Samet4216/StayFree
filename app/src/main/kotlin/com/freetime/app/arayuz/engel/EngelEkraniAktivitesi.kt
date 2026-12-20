@@ -30,9 +30,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -177,8 +180,12 @@ class EngelEkraniAktivitesi : ComponentActivity() {
         })
 
         setContent {
-            FreeTimeTemasi(theme = settings.theme) {
+            FreeTimeTemasi(
+                theme = settings.theme,
+                accentTheme = settings.accentTheme
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    TemaArkaPlanDekoru()
                     InterventionScreen(
                         displayName = displayName,
                         reasonSubtitle = reasonSubtitle,
@@ -206,7 +213,6 @@ class EngelEkraniAktivitesi : ComponentActivity() {
                             finish()
                         }
                     )
-                    TemaArkaPlanDekoru()
                 }
             }
 
@@ -215,7 +221,7 @@ class EngelEkraniAktivitesi : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isPreviewActivity && !exitEventRecorded && !emergencyUnlocking) {
+        if (isFinishing && !isPreviewActivity && !exitEventRecorded && !emergencyUnlocking) {
             val targetType = eventTargetType
             if (targetType != null) {
                 VeriDeposu.getInstance(this).recordBlockEvent(
@@ -322,10 +328,13 @@ private fun InterventionScreen(
                     radius = 780f
                 )
             )
-            .padding(horizontal = 28.dp, vertical = 56.dp)
+            .imePadding()
+            .padding(horizontal = 28.dp, vertical = 48.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {

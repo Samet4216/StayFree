@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import com.freetime.app.arayuz.bilesenler.BolumBasligi
 import com.freetime.app.arayuz.bilesenler.CamKart
 import com.freetime.app.arayuz.bilesenler.IkonRozeti
@@ -104,11 +103,14 @@ fun AnalizEkrani(
     LaunchedEffect(refreshTick, configuredGoalMin) {
         trendData = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
+            val dailyTotalsMap = KullanimIstatistikYardimcisi.getDailyTotalMinutesMap(
+                context = context,
+                startDate = today.minusDays(36),
+                endDate = today
+            )
             val rawDays = (36 downTo 0).map { offset ->
                 val d = today.minusDays(offset.toLong())
-                val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
-                val mins = (rep.totalMillis / 60_000L).toInt()
-                d to mins
+                d to (dailyTotalsMap[d] ?: 0)
             }
             val days = rawDays.drop(7).mapIndexed { index, (date, mins) ->
                 val previousWeekAvg = rawDays.subList(index, index + 7).sumOf { it.second } / 7.0

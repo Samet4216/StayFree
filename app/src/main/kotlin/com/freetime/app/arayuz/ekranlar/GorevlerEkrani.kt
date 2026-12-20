@@ -150,6 +150,7 @@ fun GorevlerEkrani(
 
     // Async off-main-thread UsageStats loading (zero lag!)
     var todayUsageMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var todayTotalMin by remember { mutableIntStateOf(0) }
     var todayLaunchesMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var todayHourlyPoints by remember { mutableStateOf<List<com.freetime.app.veri.SaatlikKullanimNoktasi>>(emptyList()) }
     var todayHourlyDataAvailable by remember { mutableStateOf(false) }
@@ -159,27 +160,26 @@ fun GorevlerEkrani(
     var todayUnlocks by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshTick) {
-        withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             val todayReport = KullanimIstatistikYardimcisi.getUsageReportForRange(context, today, today)
-            val usageMap = todayReport.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
-            val launchesMap = todayReport.apps.associate { it.packageName to it.launchCount }
-            val avgByPkg = KullanimIstatistikYardimcisi.getPast7DayAvgMinutesByPackage(context)
-            val avgTot = KullanimIstatistikYardimcisi.getPast7DayAvgTotalMinutes(context)
-            todayUsageMap = usageMap
-            todayLaunchesMap = launchesMap
-            todayHourlyPoints = todayReport.hourlyPoints
-            todayHourlyDataAvailable = todayReport.hourlyDataAvailable
-            todayUnlocks = todayReport.unlockCount
-            pastAvgMap = avgByPkg
-            pastAvgTotal = avgTot
-            todayReportLoaded = true
+            val past7 = KullanimIstatistikYardimcisi.getPast7DaySummary(context)
+            todayReport to past7
         }
+        val (todayReport, past7) = loaded
+        todayUsageMap = todayReport.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
+        todayTotalMin = (todayReport.totalMillis / 60_000L).toInt()
+        todayLaunchesMap = todayReport.apps.associate { it.packageName to it.launchCount }
+        todayHourlyPoints = todayReport.hourlyPoints
+        todayHourlyDataAvailable = todayReport.hourlyDataAvailable
+        todayUnlocks = todayReport.unlockCount
+        pastAvgMap = past7.avgMinutesByPackage
+        pastAvgTotal = past7.avgTotalMinutes
+        todayReportLoaded = true
     }
 
-    val todayTotalMin = remember(todayUsageMap) { todayUsageMap.values.sum() }
     val appLabelsByPkg = remember(installedApps) { installedApps.associate { it.packageName to it.appName } }
 
-    val summary = remember(state, todayUsageMap, todayLaunchesMap, todayHourlyPoints, todayHourlyDataAvailable, pastAvgMap, pastAvgTotal, todayResisted, todayEmergencies, todayUnlocks, allPermissionsGranted, appLabelsByPkg) {
+    val summary = remember(state, todayUsageMap, todayTotalMin, todayLaunchesMap, todayHourlyPoints, todayHourlyDataAvailable, pastAvgMap, pastAvgTotal, todayResisted, todayEmergencies, todayUnlocks, allPermissionsGranted, appLabelsByPkg) {
         VerimlilikMotoru.evaluate(
             state = state,
             todayIso = todayIso,
@@ -196,6 +196,13 @@ fun GorevlerEkrani(
             todayLaunchesByPkg = todayLaunchesMap,
             todayHourlyDataAvailable = todayHourlyDataAvailable
         )
+    }
+
+    LaunchedEffect(summary.badges) {
+        val unlockedIds = summary.badges.filter { it.unlocked }.map { it.id }
+        if (unlockedIds.isNotEmpty()) {
+            VeriDeposu.getInstance(context).recordUnlockedBadges(unlockedIds)
+        }
     }
 
     LaunchedEffect(todayIso, summary.isScoreRevealed, todayReportLoaded, allPermissionsGranted) {

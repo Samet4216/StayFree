@@ -425,4 +425,32 @@ class VerimlilikMotoruTest {
         assertTrue(report.detail.contains("55 dk arttı"))
         assertEquals(75, result.breakdown.habitBreakScore)
     }
+
+    @Test
+    fun persistedBadgesRemainUnlockedNextDayAndSpMinimalRequires700() {
+        val state = UygulamaDurumu(
+            unlockedBadgeIds = setOf("eff_900", "scr_60"),
+            rules = listOf(
+                EngelKurali(targetType = KuralHedefTuru.APP, targetValue = "com.example.app", displayName = "App")
+            ),
+            notes = listOf(GunlukNot(dateIso = "2026-12-20", content = "Not")),
+            quests = listOf(GunlukGorev(dateIso = "2026-12-20", type = GorevTuru.CUSTOM_TASK, title = "Görev"))
+        )
+
+        val result = VerimlilikMotoru.evaluate(
+            state = state,
+            todayIso = "2026-12-20",
+            todayUsageMinutesByPkg = mapOf("com.example.app" to 110),
+            todayTotalMinutes = 110,
+            past7DayAvgTotalMinutes = 100.0,
+            todayResistedCount = 0,
+            todayEmergencyCount = 0,
+            currentHour = 21
+        )
+
+        assertTrue(result.badges.first { it.id == "eff_900" }.unlocked)
+        assertTrue(result.badges.first { it.id == "scr_60" }.unlocked)
+        assertTrue(result.efficiencyScore in 70..699)
+        assertFalse(result.badges.first { it.id == "sp_minimal" }.unlocked)
+    }
 }

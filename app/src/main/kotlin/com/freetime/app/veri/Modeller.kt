@@ -190,6 +190,23 @@ data class WebSiteKullanimKaydi(
 )
 
 @Serializable
+data class SaatlikUygulamaKaydi(
+    val packageName: String,
+    val appName: String,
+    val totalMillis: Long
+)
+
+@Serializable
+data class GunlukSaatlikKullanimKaydi(
+    val dateIso: String, // YYYY-MM-DD
+    val totalMillis: Long,
+    val hourlyMillis: List<Long> = List(24) { 0L },
+    val appsByHour: Map<Int, List<SaatlikUygulamaKaydi>> = emptyMap(),
+    val unlockCount: Int = 0,
+    val recordedAtMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
 data class KullaniciHedefleri(
     val isConfigured: Boolean = false,
     val dailyScreenGoalMinutes: Int = 120,
@@ -215,6 +232,8 @@ data class UygulamaDurumu(
     val totalBlockEventCount: Int? = null,
     val totalIncognitoBlockedCount: Int? = null,
     val dailyScoreSnapshots: List<GunlukPuanKaydi> = emptyList(),
+    val dailyHourlySnapshots: List<GunlukSaatlikKullanimKaydi> = emptyList(),
+    val unlockedBadgeIds: Set<String> = emptySet(),
     val temporaryUnlocks: List<GeciciKilitAcma> = emptyList(),
     val focusSession: OdakOturumu = OdakOturumu(),
     val settings: UygulamaAyarlari = UygulamaAyarlari()

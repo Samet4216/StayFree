@@ -9,7 +9,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class VeriDeposu private constructor(context: Context) {
@@ -113,7 +115,7 @@ class VeriDeposu private constructor(context: Context) {
     fun exportJson(): String = prettyJson.encodeToString(_state.value)
 
     fun importJson(rawJson: String): Boolean {
-        if (rawJson.length > 2_000_000) return false
+        if (writesBlocked || rawJson.length > 2_000_000) return false
         return try {
             val parsed = compactJson.decodeFromString<UygulamaDurumu>(rawJson)
             update { parsed }
@@ -124,7 +126,7 @@ class VeriDeposu private constructor(context: Context) {
     }
 
     fun recordWebsiteUsage(dateIso: String, rawDomain: String, deltaMillis: Long) {
-        val domain = rawDomain.trim().lowercase()
+        val domain = rawDomain.trim().lowercase(Locale.ROOT)
         if (domain.isBlank() || deltaMillis < 1_000L) return
         val clampedDelta = deltaMillis.coerceAtMost(10 * 60_000L)
         update { st ->
@@ -379,6 +381,9 @@ class VeriDeposu private constructor(context: Context) {
                 totalResistedCount = (st.totalResistedCount ?: st.events.count {
                     it.actionTaken == EngelAksiyonu.EXITED
                 }) + if (event.actionTaken == EngelAksiyonu.EXITED) 1 else 0,
+                totalEmergencyCount = (st.totalEmergencyCount ?: st.events.count {
+                    it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED
+                }) + if (event.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED) 1 else 0,
                 totalBlockEventCount = (st.totalBlockEventCount ?: st.events.size) + 1,
                 totalIncognitoBlockedCount = (st.totalIncognitoBlockedCount ?: st.events.count {
                     it.targetType == KuralHedefTuru.INCOGNITO
@@ -422,6 +427,48 @@ class VeriDeposu private constructor(context: Context) {
             }
         }
         return canonicalResult
+    }
+
+    fun saveDailyHourlySnapshot(snapshot: GunlukSaatlikKullanimKaydi) {
+        val newHourlySum = snapshot.hourlyMillis.sum()
+        if (newHourlySum <= 0L) return
+        val existing = currentState.dailyHourlySnapshots.firstOrNull { it.dateIso == snapshot.dateIso }
+        if (existing != null && newHourlySum <= existing.hourlyMillis.sum() && snapshot.unlockCount <= existing.unlockCount) {
+            return
+        }
+        update { st ->
+            val prev = st.dailyHourlySnapshots.firstOrNull { it.dateIso == snapshot.dateIso }
+            if (prev != null && newHourlySum <= prev.hourlyMillis.sum() && snapshot.unlockCount <= prev.unlockCount) {
+                st
+            } else {
+                val merged = (listOf(snapshot) + st.dailyHourlySnapshots.filterNot { it.dateIso == snapshot.dateIso })
+                    .sortedByDescending { it.dateIso }
+                    .take(180)
+                st.copy(dailyHourlySnapshots = merged)
+            }
+        }
+    }
+
+    fun getDailyHourlySnapshot(dateIso: String): GunlukSaatlikKullanimKaydi? {
+        return _state.value.dailyHourlySnapshots.firstOrNull { it.dateIso == dateIso }
+    }
+
+    fun getDailyHourlySnapshotsInRange(startDate: LocalDate, endDate: LocalDate): Map<String, GunlukSaatlikKullanimKaydi> {
+        val startIso = startDate.toString()
+        val endIso = endDate.toString()
+        return _state.value.dailyHourlySnapshots
+            .filter { it.dateIso >= startIso && it.dateIso <= endIso }
+            .associateBy { it.dateIso }
+    }
+
+    fun recordUnlockedBadges(badgeIds: Collection<String>) {
+        if (badgeIds.isEmpty()) return
+        val current = currentState.unlockedBadgeIds
+        val newlyUnlocked = badgeIds.filterNot { it in current }
+        if (newlyUnlocked.isEmpty()) return
+        update { st ->
+            st.copy(unlockedBadgeIds = st.unlockedBadgeIds + newlyUnlocked)
+        }
     }
 
     fun grantTemporaryUnlock(

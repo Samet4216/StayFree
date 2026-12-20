@@ -32,8 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
@@ -52,13 +54,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,9 +150,9 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val repo = remember { VeriDeposu.getInstance(context) }
     val state by repo.state.collectAsState()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var showNotesScreen by remember { mutableStateOf(false) }
-    var showAnalysisScreen by remember { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showNotesScreen by rememberSaveable { mutableStateOf(false) }
+    var showAnalysisScreen by rememberSaveable { mutableStateOf(false) }
     var openBadgesDirectly by remember { mutableStateOf(false) }
     var openGoalsDirectly by remember { mutableStateOf(false) }
 
@@ -159,10 +161,15 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
     var permissionStatus by remember { mutableStateOf(IzinYardimcisi.getStatus(context)) }
     var installedApps by remember { mutableStateOf<List<YukluUygulamaBilgisi>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var hourlyArchivedOnce by remember { mutableStateOf(false) }
 
-    // Async off-main-thread installed app list loading + daily Download/StayFree packaging
+    // Async off-main-thread installed app list loading + daily Download/StayFree packaging + hourly archive
     LaunchedEffect(refreshTick) {
         val apps = withContext(Dispatchers.IO) {
+            if (!hourlyArchivedOnce) {
+                KullanimIstatistikYardimcisi.archiveRecentHourlyUsage(context, daysBack = 7)
+                hourlyArchivedOnce = true
+            }
             YedeklemeYardimcisi.runDailyAutoPackageIfNeeded(context, repo)
             KullanimIstatistikYardimcisi.getInstalledLaunchableApps(context)
         }
@@ -171,7 +178,7 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
 
     val isDarkTheme = state.settings.theme == UygulamaTemasi.DARK
     var showPersistenceWarning by remember { mutableStateOf(repo.persistenceWarning != null) }
-    SideEffect {
+    LaunchedEffect(isDarkTheme) {
         onThemeChanged(isDarkTheme)
     }
 
@@ -188,7 +195,8 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
     }
 
     FreeTimeTemasi(
-        theme = state.settings.theme
+        theme = state.settings.theme,
+        accentTheme = state.settings.accentTheme
     ) {
         if (showPersistenceWarning) {
             AlertDialog(
@@ -337,11 +345,11 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
                             GezinmeSekmesi.SETTINGS -> AyarlarEkrani(
                                 state = state,
                                 permissionStatus = permissionStatus,
+                                onRefreshPermissions = { permissionStatus = IzinYardimcisi.getStatus(context) },
                                 onOpenDrawer = { openDrawer() },
                                 onUpdateSettings = { repo.updateSettings(it) },
                                 onSaveMessage = { repo.addOrUpdateMessage(it) },
                                 onDeleteMessage = { repo.deleteMessage(it) },
-                                onExportJson = { repo.exportJson() },
                                 onImportJson = { repo.importJson(it) }
                             )
                         }
@@ -450,6 +458,7 @@ private fun TamEkranMenuIcerigi(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),

@@ -12,8 +12,8 @@ android {
         applicationId = "com.freetime.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.7.6"
+        versionCode = 15
+        versionName = "1.7.7"
     }
 
     signingConfigs {
@@ -21,9 +21,15 @@ android {
             val ks = rootProject.file("keystore/freetime-release.jks")
             if (ks.exists()) {
                 storeFile = ks
-                storePassword = "freetime-local-store"
-                keyAlias = "freetime"
-                keyPassword = "freetime-local-store"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                    ?: project.findProperty("FREETIME_STORE_PASSWORD")?.toString()
+                    ?: "freetime-local-store"
+                keyAlias = System.getenv("KEY_ALIAS")
+                    ?: project.findProperty("FREETIME_KEY_ALIAS")?.toString()
+                    ?: "freetime"
+                keyPassword = System.getenv("KEY_PASSWORD")
+                    ?: project.findProperty("FREETIME_KEY_PASSWORD")?.toString()
+                    ?: "freetime-local-store"
             }
         }
     }

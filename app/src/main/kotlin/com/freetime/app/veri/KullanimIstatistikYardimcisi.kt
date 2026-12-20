@@ -181,21 +181,102 @@ object KullanimIstatistikYardimcisi {
         return report.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
     }
 
+    data class Past7DaySummary(
+        val avgTotalMinutes: Double,
+        val avgMinutesByPackage: Map<String, Double>
+    )
+
+    fun getPast7DaySummary(context: Context): Past7DaySummary {
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val report = getUsageReportForRange(context, today.minusDays(7), today.minusDays(1))
+        return Past7DaySummary(
+            avgTotalMinutes = report.totalMillis / 60_000.0 / 7.0,
+            avgMinutesByPackage = report.apps.associate { it.packageName to (it.totalMillis / 60_000.0 / 7.0) }
+        )
+    }
+
+    /**
+     * Proactively saves daily hourly snapshots for the last [daysBack] days while Android
+     * still retains granular UsageEvents.
+     */
+    fun archiveRecentHourlyUsage(context: Context, daysBack: Int = 7) {
+        val today = LocalDate.now(ZoneId.systemDefault())
+        for (offset in 0 until daysBack.coerceIn(1, 14)) {
+            val day = today.minusDays(offset.toLong())
+            runCatching {
+                getUsageReportForRange(context, day, day)
+            }
+        }
+    }
+
+    /**
+     * Fast daily totals for a multi-week date range (used by AnalizEkrani) using a single
+     * UsageStats daily bucket query + saved snapshots + today's exact report instead of 38 separate queries.
+     */
+    fun getDailyTotalMinutesMap(
+        context: Context,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): Map<LocalDate, Int> {
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            ?: return emptyMap()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val nowMs = System.currentTimeMillis()
+        val startMs = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMs = endDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli().coerceAtMost(nowMs)
+        if (endMs <= startMs) return emptyMap()
+
+        val totalsMs = mutableMapOf<LocalDate, Long>()
+
+        // 1. Seed from locally archived daily hourly snapshots (most accurate for past days)
+        val archived = runCatching {
+            VeriDeposu.getInstance(context).getDailyHourlySnapshotsInRange(startDate, endDate)
+        }.getOrDefault(emptyMap())
+        for ((iso, snap) in archived) {
+            runCatching { LocalDate.parse(iso) }.getOrNull()?.let { d ->
+                if (snap.totalMillis > 0L) totalsMs[d] = snap.totalMillis
+            }
+        }
+
+        // 2. Fill missing historical days from a single INTERVAL_DAILY UsageStats query
+        runCatching {
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs).orEmpty()
+            val statsByDay = mutableMapOf<LocalDate, Long>()
+            for (stat in stats) {
+                if (isIgnoredPackage(stat.packageName, context.packageName)) continue
+                if (stat.totalTimeInForeground <= 0L) continue
+                val midpoint = (stat.firstTimeStamp + stat.lastTimeStamp) / 2L
+                val bucketDay = Instant.ofEpochMilli(midpoint).atZone(zone).toLocalDate()
+                if (!bucketDay.isBefore(startDate) && !bucketDay.isAfter(endDate)) {
+                    statsByDay[bucketDay] = (statsByDay[bucketDay] ?: 0L) + stat.totalTimeInForeground
+                }
+            }
+            for ((day, ms) in statsByDay) {
+                if (!totalsMs.containsKey(day) || totalsMs[day] == 0L) {
+                    totalsMs[day] = ms
+                }
+            }
+        }
+
+        // 3. Today always uses exact live report (which also archives today's hourly data)
+        if (!today.isBefore(startDate) && !today.isAfter(endDate)) {
+            val todayRep = getUsageReportForRange(context, today, today)
+            totalsMs[today] = todayRep.totalMillis
+        }
+
+        return totalsMs.mapValues { (_, ms) -> (ms / 60_000L).toInt() }
+    }
+
     /**
      * Returns past 7 days average daily usage (in minutes) per packageName to calculate Quest Difficulty Multipliers.
      */
     fun getPast7DayAvgMinutesByPackage(context: Context): Map<String, Double> {
-        val today = LocalDate.now(ZoneId.systemDefault())
-        val start = today.minusDays(7)
-        val end = today.minusDays(1)
-        val report = getUsageReportForRange(context, start, end)
-        return report.apps.associate { it.packageName to (it.totalMillis / 60_000.0 / 7.0) }
+        return getPast7DaySummary(context).avgMinutesByPackage
     }
 
     fun getPast7DayAvgTotalMinutes(context: Context): Double {
-        val today = LocalDate.now(ZoneId.systemDefault())
-        val report = getUsageReportForRange(context, today.minusDays(7), today.minusDays(1))
-        return report.totalMillis / 60_000.0 / 7.0
+        return getPast7DaySummary(context).avgTotalMinutes
     }
 
     /**
@@ -250,9 +331,18 @@ object KullanimIstatistikYardimcisi {
 
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                if (event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) {
-                    unlocks++
-                    continue
+                when (event.eventType) {
+                    UsageEvents.Event.KEYGUARD_HIDDEN -> {
+                        unlocks++
+                        continue
+                    }
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.DEVICE_SHUTDOWN -> {
+                        foregroundTracker.closeOpenIntervals(event.timeStamp).forEach { interval ->
+                            addInterval(interval)
+                        }
+                        continue
+                    }
                 }
                 val pkg = event.packageName ?: continue
                 if (isIgnoredPackage(pkg, context.packageName)) continue
@@ -350,6 +440,120 @@ object KullanimIstatistikYardimcisi {
 
         val totalMs = appList.sumOf { it.totalMillis }
         val divisor = daysCount.coerceAtLeast(1).toFloat()
+
+        // Persist single-day hourly data while Android still has UsageEvents; restore from archive if purged
+        val repo = runCatching { VeriDeposu.getInstance(context) }.getOrNull()
+        val liveHourlySum = hourlyMs.sum()
+        if (startDate == endDate) {
+            val dateIso = startDate.toString()
+            if (liveHourlySum > 0L) {
+                val snapAppsByHour = (0..23).mapNotNull { hour ->
+                    val hourApps = hourlyAppMs[hour].entries
+                        .filter { it.value >= 1_000L }
+                        .sortedByDescending { it.value }
+                        .take(10)
+                        .map { (pkg, ms) ->
+                            SaatlikUygulamaKaydi(
+                                packageName = pkg,
+                                appName = resolveLabel(pkg),
+                                totalMillis = ms
+                            )
+                        }
+                    if (hourApps.isNotEmpty()) hour to hourApps else null
+                }.toMap()
+                repo?.saveDailyHourlySnapshot(
+                    GunlukSaatlikKullanimKaydi(
+                        dateIso = dateIso,
+                        totalMillis = totalMs.coerceAtLeast(liveHourlySum),
+                        hourlyMillis = hourlyMs.toList(),
+                        appsByHour = snapAppsByHour,
+                        unlockCount = unlocks
+                    )
+                )
+            }
+            val archived = repo?.getDailyHourlySnapshot(dateIso)
+            if (archived != null && (!hourlyDataAvailable || liveHourlySum == 0L) && archived.hourlyMillis.sum() > liveHourlySum) {
+                val restoredPoints = (0..23).map { hour ->
+                    val ms = archived.hourlyMillis.getOrElse(hour) { 0L }
+                    SaatlikKullanimNoktasi(hour = hour, minutes = ms / 60_000f)
+                }
+                val restoredAppsByHour = (0..23).associateWith { hour ->
+                    archived.appsByHour[hour].orEmpty().map { item ->
+                        UygulamaKullanimIstatistigi(
+                            packageName = item.packageName,
+                            appName = item.appName,
+                            totalMillis = item.totalMillis,
+                            launchCount = 0
+                        )
+                    }
+                }
+                return AralikKullanimRaporu(
+                    totalMillis = totalMs.coerceAtLeast(archived.totalMillis),
+                    apps = appList,
+                    hourlyPoints = restoredPoints,
+                    appsByHour = restoredAppsByHour,
+                    unlockCount = if (unlocks > 0) unlocks else archived.unlockCount,
+                    hourlyDataAvailable = true,
+                    eventTotalMillis = archived.hourlyMillis.sum(),
+                    usageStatsTotalMillis = usageStatsTotalMillis
+                )
+            }
+        } else if (!hourlyDataAvailable && repo != null) {
+            // Multi-day range: if Android purged older UsageEvents, reconstruct hourly averages from archived days
+            val archivedMap = repo.getDailyHourlySnapshotsInRange(startDate, endDate)
+            if (archivedMap.isNotEmpty()) {
+                val mergedHourlyMs = LongArray(24)
+                val mergedHourlyAppMs = Array(24) { mutableMapOf<String, Long>() }
+                val mergedAppNames = mutableMapOf<String, String>()
+                var archivedSum = 0L
+                for (snap in archivedMap.values) {
+                    for (h in 0..23) {
+                        val ms = snap.hourlyMillis.getOrElse(h) { 0L }
+                        mergedHourlyMs[h] += ms
+                        archivedSum += ms
+                    }
+                    for ((h, hourApps) in snap.appsByHour) {
+                        if (h in 0..23) {
+                            for (a in hourApps) {
+                                mergedHourlyAppMs[h][a.packageName] =
+                                    (mergedHourlyAppMs[h][a.packageName] ?: 0L) + a.totalMillis
+                                mergedAppNames[a.packageName] = a.appName
+                            }
+                        }
+                    }
+                }
+                if (archivedSum > liveHourlySum) {
+                    val coveredDays = archivedMap.size.coerceAtLeast(1)
+                    val restoredPoints = (0..23).map { hour ->
+                        SaatlikKullanimNoktasi(hour = hour, minutes = (mergedHourlyMs[hour] / 60_000f) / coveredDays.toFloat())
+                    }
+                    val restoredAppsByHour = (0..23).associateWith { hour ->
+                        mergedHourlyAppMs[hour].entries
+                            .filter { it.value >= 1_000L }
+                            .map { (pkg, ms) ->
+                                UygulamaKullanimIstatistigi(
+                                    packageName = pkg,
+                                    appName = mergedAppNames[pkg] ?: resolveLabel(pkg),
+                                    totalMillis = ms / coveredDays,
+                                    launchCount = 0
+                                )
+                            }
+                            .sortedByDescending { it.totalMillis }
+                    }
+                    return AralikKullanimRaporu(
+                        totalMillis = totalMs,
+                        apps = appList,
+                        hourlyPoints = restoredPoints,
+                        appsByHour = restoredAppsByHour,
+                        unlockCount = unlocks,
+                        hourlyDataAvailable = archivedMap.size >= daysCount,
+                        eventTotalMillis = archivedSum,
+                        usageStatsTotalMillis = usageStatsTotalMillis
+                    )
+                }
+            }
+        }
+
         val hourlyPoints = (0..23).map { hour ->
             val avgMinutes = (hourlyMs[hour] / 60_000f) / divisor
             SaatlikKullanimNoktasi(hour = hour, minutes = avgMinutes)

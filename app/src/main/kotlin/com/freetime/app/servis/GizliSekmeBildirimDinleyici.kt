@@ -20,6 +20,11 @@ class GizliSekmeBildirimDinleyici : NotificationListenerService() {
         activeInstance = WeakReference(this)
     }
 
+    override fun onListenerDisconnected() {
+        activeInstance = null
+        super.onListenerDisconnected()
+    }
+
     override fun onDestroy() {
         activeInstance = null
         super.onDestroy()
@@ -51,6 +56,7 @@ class GizliSekmeBildirimDinleyici : NotificationListenerService() {
             state = repo.currentState
         ) ?: return
 
+        if (ErisilebilirlikServisi.activeBlockTargetKey == decision.targetKey) return
         EngelEkraniAktivitesi.launch(this, decision)
     }
 
