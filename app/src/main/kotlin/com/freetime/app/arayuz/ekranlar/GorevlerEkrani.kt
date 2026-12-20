@@ -323,6 +323,7 @@ fun GorevlerEkrani(
                     Column(modifier = Modifier.weight(1f)) {
                         BolumBasligi("GÜNÜN VERİMİ")
                         Spacer(modifier = Modifier.height(6.dp))
+                        val levelColor = seviyeRengi(summary.level)
                         if (summary.isScoreRevealed) {
                             Text(
                                 text = summary.efficiencyLabel,
@@ -331,13 +332,24 @@ fun GorevlerEkrani(
                                 letterSpacing = (-0.5).sp,
                                 color = MetinAna
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Seviye ${summary.level} • +${summary.todayEarnedXp} XP • ${summary.breakdown.goalMultiplier}x",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontSize = 12.sp,
-                                color = MetinIkincil
-                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Seviye ${summary.level}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = levelColor
+                                )
+                                Text(
+                                    text = "• +${summary.todayEarnedXp} XP • ${summary.breakdown.goalMultiplier}x",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontSize = 12.sp,
+                                    color = MetinIkincil
+                                )
+                            }
                         } else {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -367,12 +379,23 @@ fun GorevlerEkrani(
                                 fontSize = 12.sp,
                                 color = MetinIkincil
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Seviye ${summary.level} • ${summary.xpInCurrentLevel}/${summary.xpPerLevel} XP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MetinSoluk
-                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Seviye ${summary.level}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = levelColor
+                                )
+                                Text(
+                                    text = "• ${summary.xpInCurrentLevel}/${summary.xpPerLevel} XP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MetinSoluk
+                                )
+                            }
                         }
                     }
 
@@ -2327,4 +2350,13 @@ private fun OdakIsiHaritasiKarti(
             TakvimLejant(color = TakvimKirmizi, label = "<250 Zorlu")
         }
     }
+}
+
+private fun seviyeRengi(level: Int): androidx.compose.ui.graphics.Color = when {
+    level >= 50 -> androidx.compose.ui.graphics.Color(0xFFF43F5E) // Mitik Yakut
+    level >= 35 -> androidx.compose.ui.graphics.Color(0xFFEAB308) // Efsanevi Altin
+    level >= 20 -> androidx.compose.ui.graphics.Color(0xFFA78BFA) // Destansi Mor
+    level >= 10 -> androidx.compose.ui.graphics.Color(0xFF38BDF8) // Okyanus Mavi
+    level >= 5 -> androidx.compose.ui.graphics.Color(0xFF22C55E)  // Zumrut Yesil
+    else -> androidx.compose.ui.graphics.Color(0xFF9CA3AF)        // Gumus
 }
