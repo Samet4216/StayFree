@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -152,17 +155,25 @@ fun AnalizEkrani(
     val dailyGoalMin = state.userGoals.dailyScreenGoalMinutes.coerceAtLeast(15)
 
     var trendData by remember { mutableStateOf<AnalizVeriPaketi?>(null) }
+    var selectedWeekOffset by remember { mutableIntStateOf(0) } // 0=Bu Hafta, 1=Geçen Hafta, 2=2 Hf Önce, 3=3 Hf Önce
     var selectedWeeklyHour by remember { mutableStateOf<Int?>(null) }
     var showArchivedWeeks by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
 
-    LaunchedEffect(refreshTick, dailyGoalMin, state.events.size, state.rules.size) {
+    LaunchedEffect(refreshTick, selectedWeekOffset, dailyGoalMin, state.events.size, state.rules.size) {
+        selectedWeeklyHour = null
         trendData = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
             val zone = ZoneId.systemDefault()
             val past7Summary = KullanimIstatistikYardimcisi.getPast7DaySummary(context)
             val pastAvgTotal = past7Summary.avgTotalMinutes
             val pastAvgByPkg = past7Summary.avgMinutesByPackage
+
+            val weekStartOff = selectedWeekOffset * 7
+            val weekEndOff = weekStartOff + 6
+            val prevWeekStartOff = weekStartOff + 7
+            val prevWeekEndOff = weekStartOff + 13
+            val maxLookback = maxOf(29, prevWeekEndOff)
 
             val trapCounts = mutableMapOf<String, Pair<Int, Int>>() // title -> (days, totalPenalty)
             val weeklyHourTotals = LongArray(24)
@@ -171,26 +182,26 @@ fun AnalizEkrani(
             val lastWeekAppMs = mutableMapOf<String, Long>()
             val appNameByPkg = mutableMapOf<String, String>()
 
-            val days = (29 downTo 0).map { offset ->
+            val days = (maxLookback downTo 0).map { offset ->
                 val d = today.minusDays(offset.toLong())
                 val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
                 val mins = (rep.totalMillis / 60_000L).toInt()
                 var dayScore = 0
 
-                if (offset < 7) {
+                if (offset in weekStartOff..weekEndOff) {
                     rep.apps.forEach { app ->
                         thisWeekAppMs[app.packageName] = (thisWeekAppMs[app.packageName] ?: 0L) + app.totalMillis
                         appNameByPkg[app.packageName] = app.appName
                     }
-                } else if (offset in 7..13) {
+                } else if (offset in prevWeekStartOff..prevWeekEndOff) {
                     rep.apps.forEach { app ->
                         lastWeekAppMs[app.packageName] = (lastWeekAppMs[app.packageName] ?: 0L) + app.totalMillis
                         appNameByPkg.putIfAbsent(app.packageName, app.appName)
                     }
                 }
 
-                // Compute full behavioral score & aggregate 7-day hourly totals for the last 7 days
-                if (offset < 7) {
+                // Compute full behavioral score & aggregate 7-day hourly totals for the selected week
+                if (offset in weekStartOff..weekEndOff) {
                     for (h in 0..23) {
                         val hApps = rep.appsByHour[h].orEmpty()
                         for (app in hApps) {
@@ -236,13 +247,17 @@ fun AnalizEkrani(
                 )
             }
 
-            val thisWeekDays = days.takeLast(7)
-            val lastWeekDays = days.dropLast(7).takeLast(7)
+            val thisWeekDays = days.dropLast(weekStartOff).takeLast(7)
+            val lastWeekDays = days.dropLast(prevWeekStartOff).takeLast(7)
+            val thisWeekActiveDays = thisWeekDays.count { it.totalMinutes > 0 }.coerceAtLeast(1)
+            val lastWeekActiveDays = lastWeekDays.count { it.totalMinutes > 0 }.coerceAtLeast(1)
             val thisWeek = thisWeekDays.sumOf { it.totalMinutes }
             val lastWeek = lastWeekDays.sumOf { it.totalMinutes }
-            val savedVsLastWeek = lastWeek - thisWeek // positive = saved time!
-            val changePct = if (lastWeek >= 15) {
-                (((thisWeek - lastWeek).toDouble() / lastWeek.toDouble()) * 100.0).roundToInt()
+            val thisWeekDailyAvg = (thisWeek.toDouble() / thisWeekActiveDays).roundToInt()
+            val lastWeekDailyAvg = if (lastWeek > 0) (lastWeek.toDouble() / lastWeekActiveDays).roundToInt() else 0
+            val savedVsLastWeek = (lastWeekDailyAvg - thisWeekDailyAvg) * 7 // fair weekly equivalent based on daily averages
+            val changePct = if (lastWeekDailyAvg >= 10) {
+                (((thisWeekDailyAvg - lastWeekDailyAvg).toDouble() / lastWeekDailyAvg.toDouble()) * 100.0).roundToInt()
             } else null
 
             val scoredWeekDays = thisWeekDays.filter { it.score > 0 }
@@ -251,30 +266,32 @@ fun AnalizEkrani(
             val hardestDay = scoredWeekDays.minByOrNull { it.score }
             val topTrap = trapCounts.entries.maxByOrNull { it.value.first * 1000 + abs(it.value.second) }
 
+            // Bagimlilik karari TOPLAM sureye gore degil, GUNLUK ORTALAMA sureye gore verilir!
+            // Esik: en az 20 dk/gun ortalama ve en az 5 dk/gun ortalama degisim.
             val allComparedPkgs = thisWeekAppMs.keys + lastWeekAppMs.keys
             val appChanges = allComparedPkgs.mapNotNull { pkg ->
-                val thisMin = ((thisWeekAppMs[pkg] ?: 0L) / 60_000L).toInt()
-                val lastMin = ((lastWeekAppMs[pkg] ?: 0L) / 60_000L).toInt()
-                val delta = thisMin - lastMin
-                if (abs(delta) < 5) return@mapNotNull null
-                val pctChange = if (lastMin >= 5) {
-                    ((delta.toDouble() / lastMin.toDouble()) * 100.0).roundToInt()
+                val thisAvgMin = ((thisWeekAppMs[pkg] ?: 0L) / 60_000.0 / thisWeekActiveDays).roundToInt()
+                val lastAvgMin = ((lastWeekAppMs[pkg] ?: 0L) / 60_000.0 / lastWeekActiveDays).roundToInt()
+                val deltaAvg = thisAvgMin - lastAvgMin
+                if (abs(deltaAvg) < 5) return@mapNotNull null
+                val pctChange = if (lastAvgMin >= 5) {
+                    ((deltaAvg.toDouble() / lastAvgMin.toDouble()) * 100.0).roundToInt()
                 } else null
                 UygulamaHaftalikDegisim(
                     packageName = pkg,
                     appName = appNameByPkg[pkg] ?: pkg,
-                    thisWeekMinutes = thisMin,
-                    lastWeekMinutes = lastMin,
-                    deltaMinutes = delta,
+                    thisWeekMinutes = thisAvgMin,
+                    lastWeekMinutes = lastAvgMin,
+                    deltaMinutes = deltaAvg,
                     changePercent = pctChange
                 )
             }
             val reducedAddictions = appChanges
-                .filter { it.deltaMinutes < 0 }
+                .filter { it.deltaMinutes <= -5 && it.lastWeekMinutes >= 20 }
                 .sortedBy { it.deltaMinutes }
                 .take(5)
             val gainedAddictions = appChanges
-                .filter { it.deltaMinutes > 0 }
+                .filter { it.deltaMinutes >= 5 && it.thisWeekMinutes >= 20 }
                 .sortedByDescending { it.deltaMinutes }
                 .take(5)
 
@@ -405,6 +422,59 @@ fun AnalizEkrani(
                 Column {
                     Text("Analiz & Trendler", style = MaterialTheme.typography.headlineSmall, color = MetinAna)
                     Text("Haftanın karnesi, kazanılan hayat ve dürtü haritası", style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+                }
+            }
+        }
+
+        // Hafta Seçici (< Bu Hafta / Geçen Hafta / Önceki Haftalar >)
+        item {
+            val weekTitle = when (selectedWeekOffset) {
+                0 -> "Bu Hafta"
+                1 -> "Geçen Hafta"
+                else -> "$selectedWeekOffset Hafta Önce"
+            }
+            val weekSub = trendData?.weeklyReportCard?.thisWeekRangeLabel ?: "Yükleniyor..."
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(YuzeyKarti)
+                    .border(0.6.dp, InceCerceve, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    enabled = selectedWeekOffset < 3,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedWeekOffset = (selectedWeekOffset + 1).coerceAtMost(3)
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.ChevronLeft,
+                        contentDescription = "Önceki hafta",
+                        tint = if (selectedWeekOffset < 3) MetinAna else MetinSoluk.copy(alpha = 0.25f)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(weekTitle, style = MaterialTheme.typography.titleMedium, color = MetinAna)
+                    Text(weekSub, style = MaterialTheme.typography.labelSmall, color = OrmanVurgu)
+                }
+                IconButton(
+                    enabled = selectedWeekOffset > 0,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedWeekOffset = (selectedWeekOffset - 1).coerceAtLeast(0)
+                    },
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.ChevronRight,
+                        contentDescription = "Sonraki hafta",
+                        tint = if (selectedWeekOffset > 0) MetinAna else MetinSoluk.copy(alpha = 0.25f)
+                    )
                 }
             }
         }
@@ -580,9 +650,9 @@ fun AnalizEkrani(
                         if (hasLastWeek && (card.reducedAddictions.isNotEmpty() || card.gainedAddictions.isNotEmpty())) {
                             YumusakAyirici()
                             if (card.reducedAddictions.isNotEmpty()) {
-                                val totalReducedMin = card.reducedAddictions.sumOf { abs(it.deltaMinutes) }
+                                val totalReducedAvgMin = card.reducedAddictions.sumOf { abs(it.deltaMinutes) }
                                 Text(
-                                    text = "AZALTILAN BAĞIMLILIKLAR (Toplam -${formatMinShort(totalReducedMin)})",
+                                    text = "AZALTILAN BAĞIMLILIKLAR (Ort. -${formatMinShort(totalReducedAvgMin)}/gün)",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = OrmanVurgu
@@ -608,7 +678,7 @@ fun AnalizEkrani(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${formatMinShort(item.lastWeekMinutes)} → ${formatMinShort(item.thisWeekMinutes)}",
+                                                text = "Ort. ${formatMinShort(item.lastWeekMinutes)}/gün → ${formatMinShort(item.thisWeekMinutes)}/gün",
                                                 fontSize = 10.sp,
                                                 color = MetinSoluk
                                             )
@@ -621,7 +691,7 @@ fun AnalizEkrani(
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
                                             Text(
-                                                text = "-${formatMinShort(abs(item.deltaMinutes))}$pctTxt",
+                                                text = "-${formatMinShort(abs(item.deltaMinutes))}/gün$pctTxt",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = OrmanVurgu
@@ -632,9 +702,9 @@ fun AnalizEkrani(
                             }
                             if (card.gainedAddictions.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
-                                val totalGainedMin = card.gainedAddictions.sumOf { it.deltaMinutes }
+                                val totalGainedAvgMin = card.gainedAddictions.sumOf { it.deltaMinutes }
                                 Text(
-                                    text = "ARTAN / YENİ KAZANILAN BAĞIMLILIKLAR (Toplam +${formatMinShort(totalGainedMin)})",
+                                    text = "ARTAN / YENİ BAĞIMLILIKLAR (Ort. +${formatMinShort(totalGainedAvgMin)}/gün)",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = TehlikeYumusak
@@ -664,7 +734,7 @@ fun AnalizEkrani(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "${formatMinShort(item.lastWeekMinutes)} → ${formatMinShort(item.thisWeekMinutes)}",
+                                                text = "Ort. ${formatMinShort(item.lastWeekMinutes)}/gün → ${formatMinShort(item.thisWeekMinutes)}/gün",
                                                 fontSize = 10.sp,
                                                 color = MetinSoluk
                                             )
@@ -677,7 +747,7 @@ fun AnalizEkrani(
                                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
                                             Text(
-                                                text = "+${formatMinShort(item.deltaMinutes)}$pctTxt",
+                                                text = "+${formatMinShort(item.deltaMinutes)}/gün$pctTxt",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = TehlikeYumusak

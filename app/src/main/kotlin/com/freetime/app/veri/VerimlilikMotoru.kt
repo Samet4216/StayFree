@@ -292,62 +292,73 @@ object VerimlilikMotoru {
         val isHealthyScreenDay = dayTotalMinutes <= effectiveGoalMinutes && dayTotalMinutes < 300
 
         // =========================================================================
-        // 1) EKRAN OZGURLUGU & TOPLAM SURE (0..250 Puan)
+        // 1) EKRAN OZGURLUGU & TOPLAM SURE (0..250 Puan — Gercek 7 Gunluk Ortalamaya Gore Dengeli)
         // =========================================================================
-        // Saglikli ust sinir (max 240 dk baz) ile 8-10 saatlik gunlerin yuksek puan almasi imkansizlasir.
-        val strictBaseline = effectiveGoalMinutes.coerceIn(30, 240).toDouble()
-        val usageRatio = dayTotalMinutes.toDouble() / strictBaseline
-        val screenFreedomScore = when {
-            usageRatio <= 0.30 -> MAX_SCREEN_FREEDOM
+        val realBaseline = effectiveGoalMinutes.coerceAtLeast(30).toDouble()
+        val usageRatio = dayTotalMinutes.toDouble() / realBaseline
+        val rawScreenScore = when {
+            usageRatio <= 0.40 -> MAX_SCREEN_FREEDOM
             usageRatio <= 1.0 -> {
-                val savedFrac = ((1.0 - usageRatio) / 0.70).coerceIn(0.0, 1.0)
-                val curved = savedFrac.pow(1.25)
+                val savedFrac = ((1.0 - usageRatio) / 0.60).coerceIn(0.0, 1.0)
+                val curved = savedFrac.pow(1.15)
                 (145.0 + 105.0 * curved).roundToInt()
             }
             else -> {
-                (145.0 * exp(-2.2 * (usageRatio - 1.0))).roundToInt()
+                // Ortalamayi asinca aninda sifirlanmaz, dengeli sekilde duser (%20 asim ~115p, %50 ~82p, 2x ~46p)
+                (145.0 * exp(-1.15 * (usageRatio - 1.0))).roundToInt()
             }
         }.coerceIn(0, MAX_SCREEN_FREEDOM)
 
-        // Oduller SADECE saglikli ekran gunlerinde verilir (8 saat bakan gun odul alamaz!)
-        if (isHealthyScreenDay && usageRatio <= 0.50 && dayTotalMinutes > 0) {
+        // Uzun sureli gunler (6s+, 8s+, 10s+) sifira dusmez ama yuksek puan da toplayamaz
+        val longDayCap = when {
+            dayTotalMinutes >= 600 -> 45
+            dayTotalMinutes >= 480 -> 90
+            dayTotalMinutes >= 360 -> 140
+            else -> MAX_SCREEN_FREEDOM
+        }
+        val screenFreedomScore = rawScreenScore.coerceAtMost(longDayCap)
+
+        // Aliskanliga gore dinamik odul ve cezalar (7 gunluk kisisel ortalamaya gore olceklenir)
+        val habitBaseline = if (past7DayAvgTotalMinutes >= 30.0) {
+            past7DayAvgTotalMinutes
+        } else {
+            effectiveGoalMinutes.coerceAtLeast(45).toDouble()
+        }
+        val habitDiffMin = dayTotalMinutes - habitBaseline
+        val habitDiffRatio = habitDiffMin / habitBaseline.coerceAtLeast(30.0)
+
+        if (dayTotalMinutes > 0 && habitDiffRatio <= -0.20 && (-habitDiffMin) >= 20.0) {
+            val savedPct = ((-habitDiffRatio) * 100.0).roundToInt().coerceIn(20, 95)
+            val habitReward = (((-habitDiffRatio) - 0.10) * 90.0).roundToInt().coerceIn(15, 50)
+            modifiers += OdulCezaKalemi(
+                title = "Alışkanlık Azaltma Ödülü (-%$savedPct)",
+                detail = "7 günlük ortalaman ${habitBaseline.roundToInt()} dk iken bugün $dayTotalMinutes dk (-${(-habitDiffMin).roundToInt()} dk)",
+                pointsDelta = +habitReward
+            )
+        } else if (isHealthyScreenDay && usageRatio <= 0.50 && dayTotalMinutes > 0) {
             modifiers += OdulCezaKalemi(
                 title = "Minimalist Ekran Ödülü",
                 detail = "Hedefinin yarısından az ekran kullandın",
-                pointsDelta = +40
+                pointsDelta = +35
             )
         }
 
-        // Dengeli agir ekran suresi cezalari (6s+, 8s+, 10s+)
-        when {
-            dayTotalMinutes >= 600 -> modifiers += OdulCezaKalemi(
-                title = "Aşırı Ekran Günü (10+ saat)",
-                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı",
-                pointsDelta = -110
+        // Aliskanlik asimina gore dinamik ceza (kendi ortalamasini %25+ ve +30 dk asarsa)
+        if (habitDiffRatio >= 0.25 && habitDiffMin >= 30.0) {
+            val overPct = (habitDiffRatio * 100.0).roundToInt()
+            val habitPenalty = -((habitDiffRatio * 75.0) + (habitDiffMin * 0.15)).roundToInt().coerceIn(15, 95)
+            modifiers += OdulCezaKalemi(
+                title = "Alışkanlık Aşımı (+%$overPct)",
+                detail = "Ortalaman ${habitBaseline.roundToInt()} dk iken bugün $dayTotalMinutes dk (+${habitDiffMin.roundToInt()} dk)",
+                pointsDelta = habitPenalty
             )
-            dayTotalMinutes >= 480 -> modifiers += OdulCezaKalemi(
-                title = "Yüksek Ekran Aşımı (8+ saat)",
+        } else if (dayTotalMinutes >= 480) {
+            val heavyPenalty = if (dayTotalMinutes >= 600) -80 else -45
+            modifiers += OdulCezaKalemi(
+                title = "Ağır Ekran Yükü (${dayTotalMinutes / 60}+ saat)",
                 detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı",
-                pointsDelta = -70
+                pointsDelta = heavyPenalty
             )
-            dayTotalMinutes >= 360 -> modifiers += OdulCezaKalemi(
-                title = "Uzun Ekran Yükü (6+ saat)",
-                detail = "Bugün ${dayTotalMinutes / 60}s ${dayTotalMinutes % 60}dk ekran kullanımı",
-                pointsDelta = -35
-            )
-        }
-
-        // Dengeli ani kullanim sicramasi cezasi (ortalamaya gore %50+ ve +90 dk sicrama)
-        if (past7DayAvgTotalMinutes >= 30.0) {
-            val extraOverAvg = dayTotalMinutes - past7DayAvgTotalMinutes
-            if (dayTotalMinutes >= past7DayAvgTotalMinutes * 1.50 && extraOverAvg >= 90.0) {
-                val spikePenalty = (-(extraOverAvg * 0.22).roundToInt()).coerceIn(-65, -25)
-                modifiers += OdulCezaKalemi(
-                    title = "Ani Kullanım Sıçraması",
-                    detail = "7 günlük ortalaman ${past7DayAvgTotalMinutes.roundToInt()} dk iken bugün $dayTotalMinutes dk (+${extraOverAvg.roundToInt()} dk)",
-                    pointsDelta = spikePenalty
-                )
-            }
         }
 
         // =========================================================================
@@ -563,6 +574,31 @@ object VerimlilikMotoru {
             )
             habitBreakBase
         } else {
+            // Cok bakilan aliskanlik uygulamalarinda gercek azalma / artis odul & cezasi
+            val heavyHabits = topHistorical.filter { it.value >= 15.0 }
+            if (heavyHabits.isNotEmpty() && dayTotalMinutes > 0) {
+                val avgPast = heavyHabits.sumOf { it.value }
+                val avgToday = heavyHabits.sumOf { (dayUsageMinutesByPkg[it.key] ?: 0).toDouble() }
+                val delta = avgToday - avgPast
+                val ratio = delta / avgPast.coerceAtLeast(1.0)
+                if (ratio <= -0.35 && (-delta) >= 15.0) {
+                    val pct = ((-ratio) * 100.0).roundToInt().coerceIn(35, 100)
+                    val bonus = ((-ratio) * 45.0).roundToInt().coerceIn(15, 40)
+                    modifiers += OdulCezaKalemi(
+                        title = "Alışkanlık Kırma Ödülü (-%$pct)",
+                        detail = "En çok baktığın uygulamalarda ort. ${avgPast.roundToInt()} dk → ${avgToday.roundToInt()} dk",
+                        pointsDelta = +bonus
+                    )
+                } else if (ratio >= 0.45 && delta >= 20.0) {
+                    val pct = (ratio * 100.0).roundToInt()
+                    val pen = -(ratio * 40.0).roundToInt().coerceIn(15, 45)
+                    modifiers += OdulCezaKalemi(
+                        title = "Alışkanlık Nüksü (+%$pct)",
+                        detail = "Çok baktığın uygulamalarda ort. ${avgPast.roundToInt()} dk → ${avgToday.roundToInt()} dk",
+                        pointsDelta = pen
+                    )
+                }
+            }
             habitBreakBase
         }
 
