@@ -1,10 +1,17 @@
 package com.freetime.app.arayuz.bilesenler
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -86,24 +93,39 @@ fun TemaArkaPlanDekoru(modifier: Modifier = Modifier) {
         val h = size.height
 
         if (theme == UygulamaTemasi.DARK) {
-            // Top subtle cyber green radial glow
+            // Dual cyber emerald + deep teal-mint radial glows
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(primaryDecor.copy(alpha = 0.08f), Color.Transparent),
-                    center = Offset(w * 0.85f, h * 0.05f),
-                    radius = w * 0.75f
+                    colors = listOf(primaryDecor.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(w * 0.88f, h * 0.04f),
+                    radius = w * 0.82f
                 )
             )
-            // Matrix dot grid in upper band
-            val step = 28.dp.toPx()
-            val dotRadius = 1.1.dp.toPx()
-            var y = 24.dp.toPx()
-            while (y < h * 0.28f) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(secondaryDecor.copy(alpha = 0.11f), Color.Transparent),
+                    center = Offset(w * 0.10f, h * 0.88f),
+                    radius = w * 0.72f
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(primaryDecor.copy(alpha = 0.06f), Color.Transparent),
+                    center = Offset(w * 0.08f, h * 0.32f),
+                    radius = w * 0.45f
+                )
+            )
+
+            // Crisp matrix dot grid in upper band
+            val step = 26.dp.toPx()
+            val dotRadius = 1.15.dp.toPx()
+            var y = 22.dp.toPx()
+            while (y < h * 0.30f) {
                 var x = 18.dp.toPx()
-                val fade = (1f - (y / (h * 0.28f))).coerceIn(0f, 1f)
+                val fade = (1f - (y / (h * 0.30f))).coerceIn(0f, 1f)
                 while (x < w - 12.dp.toPx()) {
                     drawCircle(
-                        color = primaryDecor.copy(alpha = 0.11f * fade),
+                        color = primaryDecor.copy(alpha = 0.15f * fade),
                         radius = dotRadius,
                         center = Offset(x, y)
                     )
@@ -111,25 +133,63 @@ fun TemaArkaPlanDekoru(modifier: Modifier = Modifier) {
                 }
                 y += step
             }
-            // Subtle cyber HUD corner brackets at top-left & top-right
+
+            // Modern circuit trace lines with glowing terminal nodes (top-right & bottom-left)
+            val traceColor = secondaryDecor.copy(alpha = 0.24f)
+            val traceStroke = 1.1.dp.toPx()
+            val topTrace = Path().apply {
+                moveTo(w * 0.64f, 0f)
+                lineTo(w * 0.64f, h * 0.045f)
+                lineTo(w * 0.76f, h * 0.075f)
+                lineTo(w * 0.92f, h * 0.075f)
+            }
+            drawPath(topTrace, traceColor, style = Stroke(traceStroke, cap = StrokeCap.Round))
+            drawCircle(primaryDecor.copy(alpha = 0.55f), 2.5.dp.toPx(), Offset(w * 0.92f, h * 0.075f))
+            drawCircle(secondaryDecor.copy(alpha = 0.45f), 2.dp.toPx(), Offset(w * 0.76f, h * 0.075f))
+
+            val bottomTrace = Path().apply {
+                moveTo(0f, h * 0.84f)
+                lineTo(w * 0.14f, h * 0.84f)
+                lineTo(w * 0.22f, h * 0.90f)
+                lineTo(w * 0.22f, h)
+            }
+            drawPath(bottomTrace, traceColor, style = Stroke(traceStroke, cap = StrokeCap.Round))
+            drawCircle(primaryDecor.copy(alpha = 0.45f), 2.3.dp.toPx(), Offset(w * 0.14f, h * 0.84f))
+
+            // 4-corner cyber HUD brackets
             val pad = 12.dp.toPx()
-            val arm = 18.dp.toPx()
-            val stroke = 1.2.dp.toPx()
-            val bracketColor = primaryDecor.copy(alpha = 0.28f)
+            val arm = 20.dp.toPx()
+            val stroke = 1.3.dp.toPx()
+            val bracketColor = primaryDecor.copy(alpha = 0.36f)
             // Top-left
             drawLine(bracketColor, Offset(pad, pad), Offset(pad + arm, pad), stroke, StrokeCap.Square)
             drawLine(bracketColor, Offset(pad, pad), Offset(pad, pad + arm), stroke, StrokeCap.Square)
             // Top-right
             drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad - arm, pad), stroke, StrokeCap.Square)
             drawLine(bracketColor, Offset(w - pad, pad), Offset(w - pad, pad + arm), stroke, StrokeCap.Square)
-            // Subtle horizontal scanline accent near top
+            // Bottom-left
+            drawLine(bracketColor.copy(alpha = 0.24f), Offset(pad, h - pad), Offset(pad + arm, h - pad), stroke, StrokeCap.Square)
+            drawLine(bracketColor.copy(alpha = 0.24f), Offset(pad, h - pad), Offset(pad, h - pad - arm), stroke, StrokeCap.Square)
+            // Bottom-right
+            drawLine(bracketColor.copy(alpha = 0.24f), Offset(w - pad, h - pad), Offset(w - pad - arm, h - pad), stroke, StrokeCap.Square)
+            drawLine(bracketColor.copy(alpha = 0.24f), Offset(w - pad, h - pad), Offset(w - pad, h - pad - arm), stroke, StrokeCap.Square)
+
+            // Side telemetry micro-ticks
+            for (i in 0..4) {
+                val ty = h * (0.28f + i * 0.045f)
+                val tickLen = if (i % 2 == 0) 7.dp.toPx() else 4.dp.toPx()
+                drawLine(primaryDecor.copy(alpha = 0.20f), Offset(4.dp.toPx(), ty), Offset(4.dp.toPx() + tickLen, ty), 1.dp.toPx())
+                drawLine(secondaryDecor.copy(alpha = 0.20f), Offset(w - 4.dp.toPx(), ty), Offset(w - 4.dp.toPx() - tickLen, ty), 1.dp.toPx())
+            }
+
+            // Crisp dual horizontal scanline shimmer near top
             drawLine(
                 brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, secondaryDecor.copy(alpha = 0.16f), Color.Transparent)
+                    colors = listOf(Color.Transparent, primaryDecor.copy(alpha = 0.24f), secondaryDecor.copy(alpha = 0.28f), Color.Transparent)
                 ),
                 start = Offset(0f, h * 0.16f),
                 end = Offset(w, h * 0.16f),
-                strokeWidth = 0.8.dp.toPx()
+                strokeWidth = 1.dp.toPx()
             )
         } else {
             // SAFE (Canlı Pembe): lush rose-magenta auras, cherry blossoms, pearl mist, silk ribbons, hearts & sparkles
@@ -307,10 +367,18 @@ fun CamKart(
                 if (highlighted) {
                     val m = 8.dp.toPx()
                     if (theme == UygulamaTemasi.DARK) {
-                        // Hacker corner frame ticks
-                        val len = 10.dp.toPx()
-                        val sw = 1.4.dp.toPx()
-                        val c = decorCol.copy(alpha = 0.55f)
+                        // Modern cyber-glass top neon shimmer + crisp HUD corner frame ticks
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, decorCol.copy(alpha = 0.65f), Color.Transparent)
+                            ),
+                            start = Offset(20.dp.toPx(), 1.dp.toPx()),
+                            end = Offset(size.width - 20.dp.toPx(), 1.dp.toPx()),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                        val len = 11.dp.toPx()
+                        val sw = 1.5.dp.toPx()
+                        val c = decorCol.copy(alpha = 0.65f)
                         drawLine(c, Offset(m, m), Offset(m + len, m), sw)
                         drawLine(c, Offset(m, m), Offset(m, m + len), sw)
                         drawLine(c, Offset(size.width - m, m), Offset(size.width - m - len, m), sw)
@@ -331,6 +399,17 @@ fun CamKart(
                         }
                         drawPath(cornerArc, decorCol.copy(alpha = 0.34f), style = Stroke(width = 1.3.dp.toPx(), cap = StrokeCap.Round))
                     }
+                } else if (theme == UygulamaTemasi.DARK) {
+                    // Subtle cyber-glass top rim glow & micro corner node on regular Dark cards
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, decorCol.copy(alpha = 0.22f), Color.Transparent)
+                        ),
+                        start = Offset(24.dp.toPx(), 0.8.dp.toPx()),
+                        end = Offset(size.width - 24.dp.toPx(), 0.8.dp.toPx()),
+                        strokeWidth = 0.9.dp.toPx()
+                    )
+                    drawCircle(decorCol.copy(alpha = 0.28f), 1.6.dp.toPx(), Offset(size.width - 10.dp.toPx(), 10.dp.toPx()))
                 } else if (theme == UygulamaTemasi.SAFE) {
                     // Subtle sparkle & corner accent on regular Safe Pink cards too
                     drawSparkle(Offset(size.width - 12.dp.toPx(), 12.dp.toPx()), 4.dp.toPx(), decorCol.copy(alpha = 0.32f))
@@ -378,12 +457,22 @@ fun ParcaliSecici(
     ) {
         options.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex
+            val tabBg by animateColorAsState(
+                targetValue = if (selected) YuzeyKartiYukseltilmis else Color.Transparent,
+                animationSpec = tween(220),
+                label = "tab_bg"
+            )
+            val tabText by animateColorAsState(
+                targetValue = if (selected) MetinAna else MetinSoluk,
+                animationSpec = tween(220),
+                label = "tab_text"
+            )
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) YuzeyKartiYukseltilmis else Color.Transparent)
+                    .background(tabBg)
                     .clickable { onSelect(idx) }
                     .padding(vertical = 9.dp, horizontal = 8.dp)
             ) {
@@ -391,7 +480,7 @@ fun ParcaliSecici(
                     text = label,
                     fontSize = 13.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) MetinAna else MetinSoluk
+                    color = tabText
                 )
             }
         }
@@ -418,14 +507,22 @@ fun AnaVurguButonu(
 ) {
     val shape = RoundedCornerShape(14.dp)
     val bgColor = if (enabled) OrmanAnaRenk else YuzeyKartiYukseltilmis
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+        label = "btn_scale"
+    )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .graphicsLayer(scaleX = scale, scaleY = scale)
             .height(height)
             .clip(shape)
             .background(bgColor)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp)
     ) {
         Row(
@@ -464,15 +561,23 @@ fun IkincilButon(
     val bgColor = if (accent) OrmanKapsayici else YuzeyKartiYukseltilmis
     val borderColor = if (accent) OrmanCerceve else InceCerceve
     val contentColor = if (accent) OrmanVurgu else MetinAna
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.72f),
+        label = "sec_btn_scale"
+    )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .graphicsLayer(scaleX = scale, scaleY = scale)
             .height(height)
             .clip(shape)
             .background(bgColor)
             .border(0.8.dp, borderColor, shape)
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp)
     ) {
         Row(
@@ -508,18 +613,33 @@ fun HapEtiket(
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(10.dp)
+    val bg by animateColorAsState(
+        targetValue = if (selected) OrmanKapsayici else YuzeyKartiYukseltilmis,
+        animationSpec = tween(200),
+        label = "hap_bg"
+    )
+    val border by animateColorAsState(
+        targetValue = if (selected) OrmanCerceve else InceCerceve,
+        animationSpec = tween(200),
+        label = "hap_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) OrmanVurgu else MetinIkincil,
+        animationSpec = tween(200),
+        label = "hap_text"
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(shape)
-            .background(if (selected) OrmanKapsayici else YuzeyKartiYukseltilmis)
-            .border(0.7.dp, if (selected) OrmanCerceve else InceCerceve, shape)
+            .background(bg)
+            .border(0.7.dp, border, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
         Text(
             text = text,
-            color = if (selected) OrmanVurgu else MetinIkincil,
+            color = textColor,
             style = MaterialTheme.typography.labelLarge,
             fontSize = 13.sp
         )

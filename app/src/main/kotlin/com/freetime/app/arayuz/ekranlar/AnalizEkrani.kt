@@ -215,7 +215,9 @@ fun AnalizEkrani(
                         dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO },
                         dayUnlocks = rep.unlockCount,
                         dayHourlyPoints = rep.hourlyPoints,
-                        dayLaunchesByPkg = launchMap
+                        dayLaunchesByPkg = launchMap,
+                        dayHourlyDataAvailable = rep.hourlyDataAvailable,
+                        dayShortFeedAttempts = dayEvents.count { VerimlilikMotoru.isShortFeedTarget(it.targetType) }
                     )
                     dayScore = res.points
                     res.breakdown.modifiers

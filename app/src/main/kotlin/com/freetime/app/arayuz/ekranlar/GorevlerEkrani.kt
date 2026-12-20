@@ -462,9 +462,21 @@ fun GorevlerEkrani(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         MathScoreRow(
-                            label = "Ekran Özgürlüğü & Azaltma (ort. ${summary.breakdown.past7DayAvgMinutes} dk)",
+                            label = "Ekran Özgürlüğü & Toplam Süre (ort. ${summary.breakdown.past7DayAvgMinutes} dk)",
                             score = summary.breakdown.screenFreedomScore,
                             max = VerimlilikMotoru.MAX_SCREEN_FREEDOM
+                        )
+                        MathScoreRow(
+                            label = "Gece Koruması (00:00 - 06:00)",
+                            score = summary.breakdown.circadianScore,
+                            max = VerimlilikMotoru.MAX_CIRCADIAN,
+                            available = todayHourlyDataAvailable
+                        )
+                        MathScoreRow(
+                            label = "Gündüz En Aktif Saat Azaltması",
+                            score = summary.breakdown.peakDayHourScore,
+                            max = VerimlilikMotoru.MAX_PEAK_DAY_HOUR,
+                            available = todayHourlyDataAvailable
                         )
                         MathScoreRow(
                             label = "Refleks & Mikro-Kontrol Disiplini",
@@ -472,18 +484,7 @@ fun GorevlerEkrani(
                             max = VerimlilikMotoru.MAX_IMPULSE_CONTROL
                         )
                         MathScoreRow(
-                            label = "Biyolojik Saat (Gece/Sabah Koruması)",
-                            score = summary.breakdown.circadianScore,
-                            max = VerimlilikMotoru.MAX_CIRCADIAN,
-                            available = todayHourlyDataAvailable
-                        )
-                        MathScoreRow(
-                            label = "Alışkanlık Kırma & Göç Koruması",
-                            score = summary.breakdown.habitBreakScore,
-                            max = VerimlilikMotoru.MAX_HABIT_BREAK
-                        )
-                        MathScoreRow(
-                            label = "Kural, Dürtü & Görev Disiplini",
+                            label = "Alışkanlık, Kural & Görev Disiplini",
                             score = summary.breakdown.disciplineScore,
                             max = VerimlilikMotoru.MAX_DISCIPLINE
                         )
@@ -866,11 +867,16 @@ fun GorevlerEkrani(
 
 @Composable
 private fun MathScoreRow(label: String, score: Int, max: Int, available: Boolean = true) {
-    val ratio = if (available) {
+    val targetRatio = if (available) {
         (score.toFloat() / max.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
+    val ratio by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = targetRatio,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 550),
+        label = "math_bar_ratio"
+    )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1921,7 +1927,8 @@ private fun GunDetaySheet(
                 dayUnlocks = rep.unlockCount,
                 dayHourlyPoints = rep.hourlyPoints,
                 dayLaunchesByPkg = rep.apps.associate { it.packageName to it.launchCount },
-                dayHourlyDataAvailable = rep.hourlyDataAvailable
+                dayHourlyDataAvailable = rep.hourlyDataAvailable,
+                dayShortFeedAttempts = dayEvents.count { VerimlilikMotoru.isShortFeedTarget(it.targetType) }
             )
             report = rep
             dayScore = state.dailyScoreSnapshots.firstOrNull { it.dateIso == date.toString() }
@@ -1987,11 +1994,11 @@ private fun GunDetaySheet(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MetinAna
                             )
-                            MathScoreRow("Ekran Özgürlüğü & Azaltma", sc.breakdown.screenFreedomScore, VerimlilikMotoru.MAX_SCREEN_FREEDOM)
+                            MathScoreRow("Ekran Özgürlüğü & Toplam Süre", sc.breakdown.screenFreedomScore, VerimlilikMotoru.MAX_SCREEN_FREEDOM)
+                            MathScoreRow("Gece Koruması (00:00 - 06:00)", sc.breakdown.circadianScore, VerimlilikMotoru.MAX_CIRCADIAN)
+                            MathScoreRow("Gündüz En Aktif Saat Azaltması", sc.breakdown.peakDayHourScore, VerimlilikMotoru.MAX_PEAK_DAY_HOUR)
                             MathScoreRow("Refleks & Mikro-Kontrol", sc.breakdown.impulseControlScore, VerimlilikMotoru.MAX_IMPULSE_CONTROL)
-                            MathScoreRow("Biyolojik Saat (Gece/Sabah)", sc.breakdown.circadianScore, VerimlilikMotoru.MAX_CIRCADIAN)
-                            MathScoreRow("Alışkanlık Kırma", sc.breakdown.habitBreakScore, VerimlilikMotoru.MAX_HABIT_BREAK)
-                            MathScoreRow("Kural, Dürtü & Görev", sc.breakdown.disciplineScore, VerimlilikMotoru.MAX_DISCIPLINE)
+                            MathScoreRow("Alışkanlık, Kural & Görev", sc.breakdown.disciplineScore, VerimlilikMotoru.MAX_DISCIPLINE)
                             if (sc.breakdown.modifiers.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 YumusakAyirici()

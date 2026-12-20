@@ -8,9 +8,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -682,6 +686,24 @@ private fun AltGezinmeCubugu(
             GezinmeSekmesi.entries.forEachIndexed { index, tab ->
                 val selected = selectedIndex == index
                 val interaction = remember { MutableInteractionSource() }
+                val indicatorWidth by animateDpAsState(
+                    targetValue = if (selected) 26.dp else 0.dp,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.78f),
+                    label = "nav_ind_w"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.12f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.7f),
+                    label = "nav_icon_scale"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) OrmanVurgu else MetinSoluk,
+                    label = "nav_icon_tint"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (selected) MetinAna else MetinSoluk,
+                    label = "nav_label_color"
+                )
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -697,24 +719,26 @@ private fun AltGezinmeCubugu(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(20.dp)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(if (selected) OrmanVurgu else Color.Transparent)
+                            .width(indicatorWidth)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(OrmanVurgu)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected) OrmanVurgu else MetinSoluk,
-                        modifier = Modifier.size(21.dp)
+                        tint = iconTint,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .graphicsLayer(scaleX = iconScale, scaleY = iconScale)
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = tab.label,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MetinAna else MetinSoluk
+                        color = labelColor
                     )
                 }
             }
