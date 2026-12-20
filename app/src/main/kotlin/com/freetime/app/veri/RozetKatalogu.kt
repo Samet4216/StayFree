@@ -432,8 +432,9 @@ object RozetKatalogu {
         // =========================================================================
         val s = m.state.settings
         val activeModes = m.state.modes.count { it.active }
-        val totalEvents = m.state.events.size
-        val totalEmergenciesAll = m.state.events.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED }
+        val totalEvents = m.state.totalBlockEventCount ?: m.state.events.size
+        val totalEmergenciesAll = m.state.totalEmergencyCount
+            ?: m.state.events.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED }
 
         list += make("d_zero", "Sıfır Kaçış", "En az 1 görevle 21:00'e kadar acil durum kullanma", RozetKategorisi.DISIPLIN, Nadirlik.NADIR, if (m.isScoreRevealed && m.todayEmergencyCount == 0 && m.totalQuestsCreated > 0) 1 else 0, 1)
         list += make("d_wait_15", "On Beş Saniye", "15+ sn bekleme ile ilk engeli atlat", RozetKategorisi.DISIPLIN, Nadirlik.SIRADAN, if (s.emergencyWaitSeconds >= 15 && totalEvents >= 1) 1 else 0, 1)

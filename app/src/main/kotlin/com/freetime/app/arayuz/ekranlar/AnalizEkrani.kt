@@ -193,8 +193,9 @@ fun AnalizEkrani(
         bestH to bestC
     }
 
-    val totalEvents = state.events.size
-    val totalResisted = remember(state.events) { state.events.count { it.actionTaken == EngelAksiyonu.EXITED } }
+    val totalEvents = state.totalBlockEventCount ?: state.events.size
+    val totalResisted = state.totalResistedCount
+        ?: remember(state.events) { state.events.count { it.actionTaken == EngelAksiyonu.EXITED } }
     val resistRate = if (totalEvents > 0) ((totalResisted * 100.0) / totalEvents).roundToInt() else 100
 
     val excuseSummaries = remember(state.events) {

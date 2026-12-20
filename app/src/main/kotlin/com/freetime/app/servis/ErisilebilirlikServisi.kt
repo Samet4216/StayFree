@@ -1,9 +1,11 @@
 package com.freetime.app.servis
 
 import android.accessibilityservice.AccessibilityService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.freetime.app.veri.VeriDeposu
@@ -13,6 +15,8 @@ import com.freetime.app.veri.KuralHedefTuru
 import com.freetime.app.veri.KullanimIstatistikYardimcisi
 import com.freetime.app.arayuz.engel.EngelEkraniAktivitesi
 import com.freetime.app.veri.GorevTuru
+import com.freetime.app.veri.EngelAksiyonu
+import com.freetime.app.veri.GunVerimlilikSonucu
 import com.freetime.app.veri.VerimlilikMotoru
 import com.freetime.app.veri.YedeklemeYardimcisi
 import java.time.LocalDate
@@ -23,13 +27,14 @@ class ErisilebilirlikServisi : AccessibilityService() {
 
     private var currentForegroundPkg: String? = null
     private var currentSessionStartMs: Long = 0L
-    private var lastTriggerKey: String? = null
-    private var lastTriggerMs: Long = 0L
     private var lastContentEventMs: Long = 0L
 
     companion object {
         @Volatile
         var suppressIncognitoUntilMs: Long = 0L
+
+        @Volatile
+        var activeBlockTargetKey: String? = null
     }
 
     @Volatile
@@ -44,6 +49,8 @@ class ErisilebilirlikServisi : AccessibilityService() {
     private val warned80PercentKeys = mutableSetOf<String>()
     private val warnedEmergencySoonKeys = mutableSetOf<String>()
     private var lastEveningNotifyIso: String? = null
+    @Volatile
+    private var scoreSnapshotInProgressFor: String? = null
 
     // Dedicated single background thread so UsageStats never blocks UI or scrolling
     private val bgExecutor = Executors.newSingleThreadExecutor()
@@ -117,41 +124,44 @@ class ErisilebilirlikServisi : AccessibilityService() {
         var isIncognito = false
         var inAppFeature: KuralHedefTuru? = null
 
-        if (pkg in chromePackages && root != null) {
-            // CRITICAL FIX: Never treat Chrome's 3-dot overflow menu ("Yeni Gizli sekme") as an open incognito tab!
-            val isOverflowMenuOpen = isChromeOverflowMenuOpen(root)
-            if (!isOverflowMenuOpen) {
-                chromeUrl = extractChromeUrl(root)
-                if (chromeUrl != null) {
-                    lastChromeUrl = chromeUrl
-                }
-                isIncognito = if (now < suppressIncognitoUntilMs) {
-                    false
-                } else {
-                    detectActualIncognitoPage(root)
-                }
+        try {
+            if (pkg in chromePackages && root != null) {
+                val isOverflowMenuOpen = isChromeOverflowMenuOpen(root)
+                if (!isOverflowMenuOpen) {
+                    chromeUrl = extractChromeUrl(root)
+                    if (chromeUrl != null) {
+                        lastChromeUrl = chromeUrl
+                    }
+                    isIncognito = if (now < suppressIncognitoUntilMs) {
+                        false
+                    } else {
+                        detectActualIncognitoPage(root)
+                    }
 
-                val domain = if (!isIncognito) extractCleanDomain(chromeUrl) else null
-                trackChromeDomain(domain, now)
+                    val domain = if (!isIncognito) extractCleanDomain(chromeUrl) else null
+                    trackChromeDomain(domain, now)
+                }
+            } else if (pkg == "com.google.android.youtube" && root != null) {
+                if (detectYouTubeShorts(root)) {
+                    inAppFeature = KuralHedefTuru.IN_APP_SHORTS
+                }
+            } else if (pkg == "com.instagram.android" && root != null) {
+                inAppFeature = detectInstagramFeed(root)
+            } else if ((pkg == "com.facebook.katana" || pkg == "com.facebook.lite") && root != null) {
+                if (detectFacebookReels(root)) {
+                    inAppFeature = KuralHedefTuru.IN_APP_FB_REELS
+                }
+            } else if (pkg == "com.snapchat.android" && root != null) {
+                if (detectSnapchatSpotlight(root)) {
+                    inAppFeature = KuralHedefTuru.IN_APP_SNAP_SPOTLIGHT
+                }
+            } else if (pkg == "com.twitter.android" && root != null) {
+                if (detectXForYou(root)) {
+                    inAppFeature = KuralHedefTuru.IN_APP_X_FOR_YOU
+                }
             }
-        } else if (pkg == "com.google.android.youtube" && root != null) {
-            if (detectYouTubeShorts(root)) {
-                inAppFeature = KuralHedefTuru.IN_APP_SHORTS
-            }
-        } else if (pkg == "com.instagram.android" && root != null) {
-            inAppFeature = detectInstagramFeed(root)
-        } else if ((pkg == "com.facebook.katana" || pkg == "com.facebook.lite") && root != null) {
-            if (detectFacebookReels(root)) {
-                inAppFeature = KuralHedefTuru.IN_APP_FB_REELS
-            }
-        } else if (pkg == "com.snapchat.android" && root != null) {
-            if (detectSnapchatSpotlight(root)) {
-                inAppFeature = KuralHedefTuru.IN_APP_SNAP_SPOTLIGHT
-            }
-        } else if (pkg == "com.twitter.android" && root != null) {
-            if (detectXForYou(root)) {
-                inAppFeature = KuralHedefTuru.IN_APP_X_FOR_YOU
-            }
+        } finally {
+            recycleNode(root)
         }
 
         evaluateAndEnforce(
@@ -172,16 +182,18 @@ class ErisilebilirlikServisi : AccessibilityService() {
     }
 
     private fun runPeriodicCheck() {
+        val now = System.currentTimeMillis()
+        saveDailyScoreSnapshotIfNeeded(now)
+
         val pm = getSystemService(POWER_SERVICE) as? PowerManager
         if (pm != null && !pm.isInteractive) {
-            flushActiveDomain(System.currentTimeMillis())
+            flushActiveDomain(now)
             return
         }
 
         val pkg = currentForegroundPkg ?: return
         if (pkg in ignoredPackages) return
 
-        val now = System.currentTimeMillis()
         val repo = VeriDeposu.getInstance(this)
         val state = repo.currentState
 
@@ -234,13 +246,93 @@ class ErisilebilirlikServisi : AccessibilityService() {
             }
         }
 
+        val root = if (pkg in chromePackages) rootInActiveWindow else null
+        val isIncognito: Boolean
+        val chromeUrl: String?
+        try {
+            isIncognito = root != null &&
+                now >= suppressIncognitoUntilMs &&
+                !isChromeOverflowMenuOpen(root) &&
+                detectActualIncognitoPage(root)
+            chromeUrl = if (pkg in chromePackages) {
+                root?.let(::extractChromeUrl)?.also { lastChromeUrl = it } ?: lastChromeUrl
+            } else null
+        } finally {
+            recycleNode(root)
+        }
+
         evaluateAndEnforce(
             pkg = pkg,
-            chromeUrl = if (pkg in chromePackages) lastChromeUrl else null,
-            isIncognito = false,
+            chromeUrl = chromeUrl,
+            isIncognito = isIncognito,
             inAppFeature = null,
             now = now
         )
+    }
+
+    private fun saveDailyScoreSnapshotIfNeeded(nowMillis: Long) {
+        val now = java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault())
+        if (now.hour < VerimlilikMotoru.REVEAL_HOUR) return
+        val today = now.toLocalDate()
+        val dateIso = today.toString()
+        if (!IzinYardimcisi.getStatus(this).allCoreGranted) return
+        val repo = VeriDeposu.getInstance(this)
+        if (repo.currentState.dailyScoreSnapshots.any { it.dateIso == dateIso }) return
+        synchronized(this) {
+            if (scoreSnapshotInProgressFor == dateIso) return
+            scoreSnapshotInProgressFor = dateIso
+        }
+
+        bgExecutor.execute {
+            var saved = false
+            try {
+                val report = KullanimIstatistikYardimcisi.getUsageReportForRange(this, today, today)
+                val events = repo.getTodayEvents(nowMillis)
+                if (!report.hourlyDataAvailable && report.totalMillis == 0L && events.isEmpty()) return@execute
+                val usageByPackage = report.apps.associate {
+                    it.packageName to (it.totalMillis / 60_000L).toInt()
+                }
+                val launchesByPackage = report.apps.associate { it.packageName to it.launchCount }
+                repo.finalizeDailyQuests(
+                    dateIso,
+                    usageByPackage,
+                    (report.totalMillis / 60_000L).toInt(),
+                    launchesByPackage
+                )
+                val state = repo.currentState
+                val summary = VerimlilikMotoru.evaluate(
+                    state = state,
+                    todayIso = dateIso,
+                    todayUsageMinutesByPkg = usageByPackage,
+                    todayTotalMinutes = (report.totalMillis / 60_000L).toInt(),
+                    past7DayAvgTotalMinutes = KullanimIstatistikYardimcisi.getPast7DayAvgTotalMinutes(this),
+                    todayResistedCount = events.count { it.actionTaken == EngelAksiyonu.EXITED },
+                    todayEmergencyCount = events.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED },
+                    todayUnlocks = report.unlockCount,
+                    allPermissionsGranted = IzinYardimcisi.getStatus(this).allCoreGranted,
+                    past7DayAvgByPkg = KullanimIstatistikYardimcisi.getPast7DayAvgMinutesByPackage(this),
+                    appLabelsByPkg = report.apps.associate { it.packageName to it.appName },
+                    todayHourlyPoints = report.hourlyPoints,
+                    todayLaunchesByPkg = report.apps.associate { it.packageName to it.launchCount },
+                    todayHourlyDataAvailable = report.hourlyDataAvailable,
+                    currentHour = now.hour,
+                    currentMinute = now.minute
+                )
+                repo.saveDailyScoreSnapshotIfAbsent(
+                    dateIso,
+                    GunVerimlilikSonucu(summary.efficiencyScore, summary.efficiencyLabel, summary.breakdown)
+                )
+                saved = true
+            } catch (error: Exception) {
+                Log.e("ErisilebilirlikServisi", "Failed to save daily score snapshot for $dateIso", error)
+            } finally {
+                synchronized(this) {
+                    if (!saved && scoreSnapshotInProgressFor == dateIso) {
+                        scoreSnapshotInProgressFor = null
+                    }
+                }
+            }
+        }
     }
 
     private fun evaluateAndEnforce(
@@ -265,11 +357,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
             state = repo.currentState
         ) ?: return
 
-        if (decision.targetKey == lastTriggerKey && (now - lastTriggerMs) < 2_500L) {
-            return
-        }
-        lastTriggerKey = decision.targetKey
-        lastTriggerMs = now
+        if (activeBlockTargetKey == decision.targetKey) return
 
         when (decision.targetType) {
             KuralHedefTuru.IN_APP_SHORTS,
@@ -299,35 +387,86 @@ class ErisilebilirlikServisi : AccessibilityService() {
      */
     private fun tryCloseIncognitoTabViaAccessibility() {
         val root = rootInActiveWindow ?: return
-        val tabSwitcher = root.findAccessibilityNodeInfosByViewId("com.android.chrome:id/tab_switcher_button")
-            ?.firstOrNull()
-        if (tabSwitcher != null && tabSwitcher.isClickable) {
-            suppressIncognitoUntilMs = System.currentTimeMillis() + 2_000L
-            tabSwitcher.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            mainHandler.postDelayed({
-                val swRoot = rootInActiveWindow ?: return@postDelayed
-                // Click close button on incognito tab card ("Sekmeyi kapat" / "Close" / action_button)
-                val closeBtn = swRoot.findAccessibilityNodeInfosByViewId("com.android.chrome:id/action_button")
-                    ?.firstOrNull { it.isClickable }
-                    ?: findNodeByDescContains(swRoot, listOf("sekmeyi kapat", "close", "gizli sekme", "kapat"))
-                closeBtn?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            }, 220L)
+        try {
+            val clicked = performClickByViewId(root, "com.android.chrome:id/tab_switcher_button")
+            if (clicked) {
+                suppressIncognitoUntilMs = System.currentTimeMillis() + 2_000L
+                mainHandler.postDelayed({
+                    val swRoot = rootInActiveWindow ?: return@postDelayed
+                    try {
+                        val closed = performClickByViewId(swRoot, "com.android.chrome:id/action_button")
+                        if (!closed) {
+                            clickNodeByDescContains(
+                                swRoot,
+                                listOf("sekmeyi kapat", "close", "gizli sekme", "kapat")
+                            )
+                        }
+                    } finally {
+                        recycleNode(swRoot)
+                    }
+                }, 220L)
+            }
+        } finally {
+            recycleNode(root)
         }
     }
 
-    private fun findNodeByDescContains(
+    private fun clickNodeByDescContains(
         node: AccessibilityNodeInfo?,
         keywords: List<String>,
         depth: Int = 6
-    ): AccessibilityNodeInfo? {
-        if (node == null || depth < 0) return null
+    ): Boolean {
+        if (node == null || depth < 0) return false
         val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
-        if (node.isClickable && keywords.any { desc.contains(it) }) return node
-        for (i in 0 until node.childCount) {
-            findNodeByDescContains(node.getChild(i), keywords, depth - 1)?.let { return it }
+        if (node.isClickable && keywords.any { desc.contains(it) }) {
+            return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
-        return null
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val clicked = try {
+                clickNodeByDescContains(child, keywords, depth - 1)
+            } finally {
+                recycleNode(child)
+            }
+            if (clicked) return true
+        }
+        return false
     }
+
+    private inline fun <T> withNodeResults(
+        nodes: List<AccessibilityNodeInfo>?,
+        action: (List<AccessibilityNodeInfo>) -> T
+    ): T {
+        try {
+            return action(nodes.orEmpty())
+        } finally {
+            nodes?.forEach(::recycleNode)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recycleNode(node: AccessibilityNodeInfo?) {
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            node.recycle()
+        }
+    }
+
+    private fun hasViewId(root: AccessibilityNodeInfo, viewId: String): Boolean =
+        withNodeResults(root.findAccessibilityNodeInfosByViewId(viewId)) { it.isNotEmpty() }
+
+    private fun hasText(root: AccessibilityNodeInfo, text: String): Boolean =
+        withNodeResults(root.findAccessibilityNodeInfosByText(text)) { it.isNotEmpty() }
+
+    private fun readTextByViewId(root: AccessibilityNodeInfo, viewId: String): String? =
+        withNodeResults(root.findAccessibilityNodeInfosByViewId(viewId)) { nodes ->
+            nodes.firstOrNull()?.text?.toString()?.takeIf { it.isNotBlank() }
+        }
+
+    private fun performClickByViewId(root: AccessibilityNodeInfo, viewId: String): Boolean =
+        withNodeResults(root.findAccessibilityNodeInfosByViewId(viewId)) { nodes ->
+            nodes.firstOrNull { it.isClickable }
+                ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        }
 
     private fun trackChromeDomain(domain: String?, now: Long) {
         if (domain == activeDomain) {
@@ -359,10 +498,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
     }
 
     private fun extractChromeUrl(root: AccessibilityNodeInfo): String? {
-        val urlNodes = root.findAccessibilityNodeInfosByViewId("com.android.chrome:id/url_bar")
-        val text = urlNodes?.firstOrNull()?.text?.toString()
-        if (!text.isNullOrBlank()) return text
-        return null
+        return readTextByViewId(root, "com.android.chrome:id/url_bar")
     }
 
     private fun extractCleanDomain(rawUrl: String?): String? {
@@ -390,15 +526,13 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "com.android.chrome:id/menu_item_text",
             "com.android.chrome:id/new_incognito_tab_menu_id"
         )
-        if (menuIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+        if (menuIds.any { hasViewId(root, it) }) {
             return true
         }
         // Also if root is a popup menu list without url_bar
-        val hasUrlBar = !root.findAccessibilityNodeInfosByViewId("com.android.chrome:id/url_bar").isNullOrEmpty()
+        val hasUrlBar = hasViewId(root, "com.android.chrome:id/url_bar")
         if (!hasUrlBar) {
-            val menuText = root.findAccessibilityNodeInfosByText("Yeni Gizli sekme")
-            val menuTextEn = root.findAccessibilityNodeInfosByText("New Incognito tab")
-            if (!menuText.isNullOrEmpty() || !menuTextEn.isNullOrEmpty()) {
+            if (hasText(root, "Yeni Gizli sekme") || hasText(root, "New Incognito tab")) {
                 return true
             }
         }
@@ -418,8 +552,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "com.android.chrome:id/incognito_indicator"
         )
         for (id in strictIncognitoIds) {
-            val found = root.findAccessibilityNodeInfosByViewId(id)
-            if (!found.isNullOrEmpty()) return true
+            if (hasViewId(root, id)) return true
         }
 
         // Exact full-sentence Incognito New Tab Page header check (never matches menu labels!)
@@ -429,9 +562,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "You've gone incognito"
         )
         for (phrase in ntpPhrases) {
-            if (!root.findAccessibilityNodeInfosByText(phrase).isNullOrEmpty()) {
-                return true
-            }
+            if (hasText(root, phrase)) return true
         }
         return false
     }
@@ -442,9 +573,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "com.google.android.youtube:id/reel_watch_fragment_root",
             "com.google.android.youtube:id/reel_player_page_container"
         )
-        return shortsIds.any { id ->
-            !root.findAccessibilityNodeInfosByViewId(id).isNullOrEmpty()
-        }
+        return shortsIds.any { id -> hasViewId(root, id) }
     }
 
     private fun detectInstagramFeed(root: AccessibilityNodeInfo): KuralHedefTuru? {
@@ -452,13 +581,13 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "com.instagram.android:id/clips_viewer_view_pager",
             "com.instagram.android:id/clips_video_container"
         )
-        if (reelsIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+        if (reelsIds.any { hasViewId(root, it) }) {
             return KuralHedefTuru.IN_APP_REELS
         }
         val exploreIds = listOf(
             "com.instagram.android:id/action_bar_search_edit_text"
         )
-        if (exploreIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+        if (exploreIds.any { hasViewId(root, it) }) {
             return KuralHedefTuru.IN_APP_EXPLORE
         }
         return null
@@ -471,14 +600,13 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "com.facebook.katana:id/fb_shorts_video_view",
             "com.facebook.katana:id/reels_tab_container"
         )
-        if (fbReelsIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+        if (fbReelsIds.any { hasViewId(root, it) }) {
             return true
         }
         // Check active Reels full-screen player indicators
-        val reelsHeader = root.findAccessibilityNodeInfosByText("Reels")
-        if (!reelsHeader.isNullOrEmpty()) {
-            val hasCreateOrShare = !root.findAccessibilityNodeInfosByText("Reel oluştur").isNullOrEmpty() ||
-                !root.findAccessibilityNodeInfosByText("Create reel").isNullOrEmpty() ||
+        if (hasText(root, "Reels")) {
+            val hasCreateOrShare = hasText(root, "Reel oluştur") ||
+                hasText(root, "Create reel") ||
                 hasSelectedNodeWithText(root, listOf("reels"))
             if (hasCreateOrShare) return true
         }
@@ -491,7 +619,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
             "com.snapchat.android:id/spotlight_opera_view",
             "com.snapchat.android:id/spotlight_page_container"
         )
-        if (snapIds.any { !root.findAccessibilityNodeInfosByViewId(it).isNullOrEmpty() }) {
+        if (snapIds.any { hasViewId(root, it) }) {
             return true
         }
         return hasSelectedNodeWithText(root, listOf("spotlight", "öne çıkanlar"))
@@ -514,7 +642,13 @@ class ErisilebilirlikServisi : AccessibilityService() {
             return true
         }
         for (i in 0 until node.childCount) {
-            if (hasSelectedNodeWithText(node.getChild(i), targets, depth - 1)) return true
+            val child = node.getChild(i) ?: continue
+            val selected = try {
+                hasSelectedNodeWithText(child, targets, depth - 1)
+            } finally {
+                recycleNode(child)
+            }
+            if (selected) return true
         }
         return false
     }

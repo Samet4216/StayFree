@@ -178,7 +178,8 @@ data class GunlukGorev(
     val difficultyMultiplier: Double = 1.0,
     val pastAvgMinutes: Int = 0,
     val manualCompleted: Boolean = false,
-    val manualAnswer: Boolean? = null // null = bekleniyor, true = yaptim, false = yapamadim
+    val manualAnswer: Boolean? = null, // null = bekleniyor, true = yaptim, false = yapamadim
+    val outcomeCompleted: Boolean? = null
 )
 
 @Serializable
@@ -209,6 +210,11 @@ data class UygulamaDurumu(
     val quests: List<GunlukGorev> = emptyList(),
     val websiteUsage: List<WebSiteKullanimKaydi> = emptyList(),
     val events: List<EngelOlayi> = emptyList(),
+    val totalResistedCount: Int? = null,
+    val totalEmergencyCount: Int? = null,
+    val totalBlockEventCount: Int? = null,
+    val totalIncognitoBlockedCount: Int? = null,
+    val dailyScoreSnapshots: List<GunlukPuanKaydi> = emptyList(),
     val temporaryUnlocks: List<GeciciKilitAcma> = emptyList(),
     val focusSession: OdakOturumu = OdakOturumu(),
     val settings: UygulamaAyarlari = UygulamaAyarlari()
@@ -282,7 +288,8 @@ data class AralikKullanimRaporu(
     val apps: List<UygulamaKullanimIstatistigi>,
     val hourlyPoints: List<SaatlikKullanimNoktasi>,
     val appsByHour: Map<Int, List<UygulamaKullanimIstatistigi>> = emptyMap(),
-    val unlockCount: Int
+    val unlockCount: Int,
+    val hourlyDataAvailable: Boolean = false
 )
 
 data class EngelKarari(

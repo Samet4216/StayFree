@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.time.Instant
@@ -17,7 +18,59 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
+internal data class ForegroundUsageInterval(
+    val packageName: String,
+    val startMillis: Long,
+    val endMillis: Long
+)
+
+internal class ForegroundUsageTracker {
+    private val activeActivitiesByPackage = mutableMapOf<String, MutableMap<String, Long>>()
+    private val packageStartByPackage = mutableMapOf<String, Long>()
+
+    fun onActivityResumed(packageName: String, className: String?, timestampMillis: Long): Boolean {
+        val activeActivities = activeActivitiesByPackage.getOrPut(packageName) { mutableMapOf() }
+        val packageWasInactive = activeActivities.isEmpty()
+        if (packageWasInactive) packageStartByPackage[packageName] = timestampMillis
+        val activityKey = className?.takeIf { it.isNotBlank() } ?: packageName
+        activeActivities.putIfAbsent(activityKey, timestampMillis)
+        return packageWasInactive
+    }
+
+    fun onActivityStopped(
+        packageName: String,
+        className: String?,
+        timestampMillis: Long
+    ): ForegroundUsageInterval? {
+        val activeActivities = activeActivitiesByPackage[packageName] ?: return null
+        val activityKey = className?.takeIf { it.isNotBlank() } ?: packageName
+        val startedAt = packageStartByPackage[packageName] ?: return null
+        if (activeActivities.remove(activityKey) == null || activeActivities.isNotEmpty()) return null
+        activeActivitiesByPackage.remove(packageName)
+        packageStartByPackage.remove(packageName)
+        return if (timestampMillis > startedAt) {
+            ForegroundUsageInterval(packageName, startedAt, timestampMillis)
+        } else {
+            null
+        }
+    }
+
+    fun closeOpenIntervals(timestampMillis: Long): List<ForegroundUsageInterval> {
+        val intervals = packageStartByPackage.mapNotNull { (packageName, startedAt) ->
+            if (timestampMillis > startedAt) {
+                ForegroundUsageInterval(packageName, startedAt, timestampMillis)
+            } else {
+                null
+            }
+        }
+        activeActivitiesByPackage.clear()
+        packageStartByPackage.clear()
+        return intervals
+    }
+}
+
 object KullanimIstatistikYardimcisi {
+    private const val TAG = "KullanimIstatistik"
 
     private val systemIgnoredPackages = setOf(
         "android",
@@ -137,54 +190,99 @@ object KullanimIstatistikYardimcisi {
         val hourlyMs = LongArray(24)
         val hourlyAppMs = Array(24) { mutableMapOf<String, Long>() }
         var unlocks = 0
+        var hourlyDataAvailable = false
 
         try {
             val events = usm.queryEvents(startMs, endMs)
             val event = UsageEvents.Event()
-            val activeStartByPkg = mutableMapOf<String, Long>()
+            val foregroundTracker = ForegroundUsageTracker()
 
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
+                if (event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) {
+                    unlocks++
+                    continue
+                }
                 val pkg = event.packageName ?: continue
                 if (isIgnoredPackage(pkg, context.packageName)) continue
 
                 when (event.eventType) {
-                    UsageEvents.Event.KEYGUARD_HIDDEN -> unlocks++
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        activeStartByPkg[pkg] = event.timeStamp
-                        launchesByPkg[pkg] = (launchesByPkg[pkg] ?: 0) + 1
+                        val isPackageLaunch = foregroundTracker.onActivityResumed(
+                            pkg,
+                            event.className,
+                            event.timeStamp
+                        )
+                        if (isPackageLaunch) {
+                            launchesByPkg[pkg] = (launchesByPkg[pkg] ?: 0) + 1
+                        }
+                        hourlyDataAvailable = true
                     }
                     UsageEvents.Event.ACTIVITY_PAUSED,
                     UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        val started = activeStartByPkg.remove(pkg)
-                        if (started != null && event.timeStamp > started) {
-                            val dur = (event.timeStamp - started).coerceAtMost(4 * 3600_000L)
+                        val interval = foregroundTracker.onActivityStopped(
+                            pkg,
+                            event.className,
+                            event.timeStamp
+                        )
+                        if (interval != null) {
+                            val dur = (interval.endMillis - interval.startMillis).coerceAtMost(4 * 3600_000L)
                             usageByPkg[pkg] = (usageByPkg[pkg] ?: 0L) + dur
-                            accumulateHourly(pkg, started, started + dur, zone, hourlyMs, hourlyAppMs)
+                            accumulateHourly(
+                                pkg,
+                                interval.startMillis,
+                                interval.startMillis + dur,
+                                zone,
+                                hourlyMs,
+                                hourlyAppMs
+                            )
                         }
                     }
-                }
-            }
-            for ((pkg, started) in activeStartByPkg) {
-                if (endMs > started) {
-                    val dur = (endMs - started).coerceAtMost(2 * 3600_000L)
-                    usageByPkg[pkg] = (usageByPkg[pkg] ?: 0L) + dur
-                    accumulateHourly(pkg, started, started + dur, zone, hourlyMs, hourlyAppMs)
                 }
             }
 
-            // Fallback to aggregated queryUsageStats if UsageEvents retention expired (e.g. >10 days ago)
-            if (usageByPkg.isEmpty() || daysCount > 7) {
-                val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
-                if (!stats.isNullOrEmpty() && usageByPkg.isEmpty()) {
-                    for (stat in stats) {
-                        if (isIgnoredPackage(stat.packageName, context.packageName)) continue
-                        if (stat.totalTimeInForeground > 0L) {
-                            usageByPkg[stat.packageName] =
-                                (usageByPkg[stat.packageName] ?: 0L) + stat.totalTimeInForeground
-                        }
+            foregroundTracker.closeOpenIntervals(endMs).forEach { interval ->
+                val dur = (interval.endMillis - interval.startMillis).coerceAtMost(2 * 3600_000L)
+                usageByPkg[interval.packageName] = (usageByPkg[interval.packageName] ?: 0L) + dur
+                accumulateHourly(
+                    interval.packageName,
+                    interval.startMillis,
+                    interval.startMillis + dur,
+                    zone,
+                    hourlyMs,
+                    hourlyAppMs
+                )
+            }
+
+            val statsByPkg = mutableMapOf<String, Long>()
+            val stats = try {
+                usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startMs, endMs)
+            } catch (error: Exception) {
+                hourlyDataAvailable = false
+                Log.w(TAG, "Could not reconcile UsageEvents with aggregated stats", error)
+                null
+            }
+            if (!stats.isNullOrEmpty()) {
+                for (stat in stats) {
+                    if (isIgnoredPackage(stat.packageName, context.packageName)) continue
+                    if (stat.totalTimeInForeground > 0L) {
+                        statsByPkg[stat.packageName] =
+                            (statsByPkg[stat.packageName] ?: 0L) + stat.totalTimeInForeground
                     }
                 }
+            }
+
+            for ((pkg, statsMillis) in statsByPkg) {
+                val eventMillis = usageByPkg[pkg] ?: 0L
+                if (statsMillis > eventMillis) {
+                    hourlyDataAvailable = false
+                }
+                if (statsMillis > eventMillis) {
+                    usageByPkg[pkg] = statsMillis
+                }
+            }
+            if (usageByPkg.isEmpty() && statsByPkg.isEmpty() && stats != null) {
+                hourlyDataAvailable = true
             }
         } catch (_: Exception) {
             return emptyReport()
@@ -200,13 +298,15 @@ object KullanimIstatistikYardimcisi {
             }
         }
 
-        val appList = usageByPkg.entries
-            .filter { it.value >= 1_000L }
-            .map { (pkg, ms) ->
+        val appList = (usageByPkg.keys + launchesByPkg.keys)
+            .filter { pkg ->
+                (usageByPkg[pkg] ?: 0L) >= 1_000L || (launchesByPkg[pkg] ?: 0) > 0
+            }
+            .map { pkg ->
                 UygulamaKullanimIstatistigi(
                     packageName = pkg,
                     appName = resolveLabel(pkg),
-                    totalMillis = ms,
+                    totalMillis = usageByPkg[pkg] ?: 0L,
                     launchCount = launchesByPkg[pkg] ?: 0
                 )
             }
@@ -238,7 +338,8 @@ object KullanimIstatistikYardimcisi {
             apps = appList,
             hourlyPoints = hourlyPoints,
             appsByHour = appsByHour,
-            unlockCount = unlocks
+            unlockCount = unlocks,
+            hourlyDataAvailable = hourlyDataAvailable
         )
     }
 
@@ -269,7 +370,8 @@ object KullanimIstatistikYardimcisi {
         totalMillis = 0L,
         apps = emptyList(),
         hourlyPoints = (0..23).map { SaatlikKullanimNoktasi(it, 0f) },
-        unlockCount = 0
+        unlockCount = 0,
+        hourlyDataAvailable = false
     )
 
     fun formatDuration(millis: Long): String {

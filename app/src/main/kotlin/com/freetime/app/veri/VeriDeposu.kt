@@ -1,6 +1,7 @@
 package com.freetime.app.veri
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,9 @@ class VeriDeposu private constructor(context: Context) {
     }
 
     private val lock = Any()
+    private var writesBlocked = false
+    var persistenceWarning: String? = null
+        private set
     private val _state = MutableStateFlow(loadFromDisk())
     val state: StateFlow<UygulamaDurumu> = _state.asStateFlow()
 
@@ -35,6 +39,7 @@ class VeriDeposu private constructor(context: Context) {
         get() = _state.value
 
     private fun loadFromDisk(): UygulamaDurumu {
+        var warning: String? = null
         return try {
             if (stateFile.exists()) {
                 val raw = stateFile.readText()
@@ -43,8 +48,20 @@ class VeriDeposu private constructor(context: Context) {
             } else {
                 UygulamaDurumu()
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            val backupFile = File(appContext.filesDir, "freetime_state.corrupt-${System.currentTimeMillis()}.json")
+            try {
+                if (stateFile.exists()) stateFile.copyTo(backupFile, overwrite = false)
+                warning = "Kayıt dosyası okunamadı. Özgün dosya ${backupFile.name} adıyla korundu."
+                Log.e("VeriDeposu", "State file could not be decoded; preserved at ${backupFile.absolutePath}", error)
+            } catch (backupError: Exception) {
+                writesBlocked = true
+                warning = "Kayıt dosyası okunamadı ve yedeklenemedi. Üzerine yazma engellendi."
+                Log.e("VeriDeposu", "State file could not be preserved; writes are blocked", backupError)
+            }
             UygulamaDurumu()
+        }.also {
+            persistenceWarning = warning
         }
     }
 
@@ -56,7 +73,16 @@ class VeriDeposu private constructor(context: Context) {
         if (msgs.none { it.isIncognitoDefault }) {
             msgs = msgs + UygulamaDurumu.defaultMessages()[1]
         }
-        return state.copy(messages = msgs)
+        return state.copy(
+            messages = msgs,
+            totalResistedCount = state.totalResistedCount
+                ?: state.events.count { it.actionTaken == EngelAksiyonu.EXITED },
+            totalEmergencyCount = state.totalEmergencyCount
+                ?: state.events.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED },
+            totalBlockEventCount = state.totalBlockEventCount ?: state.events.size,
+            totalIncognitoBlockedCount = state.totalIncognitoBlockedCount
+                ?: state.events.count { it.targetType == KuralHedefTuru.INCOGNITO }
+        )
     }
 
     fun update(transform: (UygulamaDurumu) -> UygulamaDurumu) {
@@ -70,6 +96,7 @@ class VeriDeposu private constructor(context: Context) {
     }
 
     private fun saveToDisk(state: UygulamaDurumu) {
+        if (writesBlocked) return
         try {
             val encoded = compactJson.encodeToString(state)
             val tmp = File(appContext.filesDir, "freetime_state.tmp")
@@ -78,8 +105,8 @@ class VeriDeposu private constructor(context: Context) {
                 stateFile.writeText(encoded)
                 tmp.delete()
             }
-        } catch (_: Exception) {
-            // Keep in-memory state intact
+        } catch (error: Exception) {
+            Log.e("VeriDeposu", "Failed to persist state file", error)
         }
     }
 
@@ -341,8 +368,54 @@ class VeriDeposu private constructor(context: Context) {
     fun recordBlockEvent(event: EngelOlayi) {
         update { st ->
             val nextEvents = (listOf(event) + st.events).take(1000)
-            st.copy(events = nextEvents)
+            st.copy(
+                events = nextEvents,
+                totalResistedCount = (st.totalResistedCount ?: st.events.count {
+                    it.actionTaken == EngelAksiyonu.EXITED
+                }) + if (event.actionTaken == EngelAksiyonu.EXITED) 1 else 0,
+                totalBlockEventCount = (st.totalBlockEventCount ?: st.events.size) + 1,
+                totalIncognitoBlockedCount = (st.totalIncognitoBlockedCount ?: st.events.count {
+                    it.targetType == KuralHedefTuru.INCOGNITO
+                }) + if (event.targetType == KuralHedefTuru.INCOGNITO) 1 else 0
+            )
         }
+    }
+
+    fun finalizeDailyQuests(
+        dateIso: String,
+        usageByPackage: Map<String, Int>,
+        totalMinutes: Int,
+        launchesByPackage: Map<String, Int> = emptyMap()
+    ) {
+        if (currentState.quests.none { it.dateIso == dateIso && it.outcomeCompleted == null }) return
+        update { st ->
+            st.copy(quests = st.quests.map { quest ->
+                if (quest.dateIso != dateIso || quest.outcomeCompleted != null) return@map quest
+                val completed = when (quest.type) {
+                    GorevTuru.NO_OPEN -> (usageByPackage[quest.packageName] ?: 0) == 0 &&
+                        (launchesByPackage[quest.packageName] ?: 0) == 0
+                    GorevTuru.UNDER_LIMIT -> (usageByPackage[quest.packageName] ?: 0) <= quest.targetMinutes
+                    GorevTuru.TOTAL_SCREEN_UNDER -> totalMinutes <= quest.targetMinutes
+                    GorevTuru.CUSTOM_TASK -> quest.manualAnswer == true || quest.manualCompleted
+                }
+                quest.copy(outcomeCompleted = completed)
+            })
+        }
+    }
+
+    fun saveDailyScoreSnapshotIfAbsent(dateIso: String, result: GunVerimlilikSonucu): GunVerimlilikSonucu {
+        currentState.dailyScoreSnapshots.firstOrNull { it.dateIso == dateIso }?.let { return it.result }
+        var canonicalResult = result
+        update { st ->
+            val existing = st.dailyScoreSnapshots.firstOrNull { it.dateIso == dateIso }
+            if (existing != null) {
+                canonicalResult = existing.result
+                st
+            } else {
+                st.copy(dailyScoreSnapshots = st.dailyScoreSnapshots + GunlukPuanKaydi(dateIso, result))
+            }
+        }
+        return canonicalResult
     }
 
     fun grantTemporaryUnlock(
@@ -370,7 +443,14 @@ class VeriDeposu private constructor(context: Context) {
             )
             st.copy(
                 temporaryUnlocks = activeUnlocks,
-                events = (listOf(event) + st.events).take(1000)
+                events = (listOf(event) + st.events).take(1000),
+                totalEmergencyCount = (st.totalEmergencyCount ?: st.events.count {
+                    it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED
+                }) + 1,
+                totalBlockEventCount = (st.totalBlockEventCount ?: st.events.size) + 1,
+                totalIncognitoBlockedCount = (st.totalIncognitoBlockedCount ?: st.events.count {
+                    it.targetType == KuralHedefTuru.INCOGNITO
+                }) + if (targetType == KuralHedefTuru.INCOGNITO) 1 else 0
             )
         }
     }

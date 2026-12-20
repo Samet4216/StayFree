@@ -47,6 +47,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -168,6 +170,7 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
     }
 
     val isDarkTheme = state.settings.theme == UygulamaTemasi.DARK
+    var showPersistenceWarning by remember { mutableStateOf(repo.persistenceWarning != null) }
     SideEffect {
         onThemeChanged(isDarkTheme)
     }
@@ -187,6 +190,18 @@ private fun UygulamaKoku(onThemeChanged: (Boolean) -> Unit = {}) {
     FreeTimeTemasi(
         theme = state.settings.theme
     ) {
+        if (showPersistenceWarning) {
+            AlertDialog(
+                onDismissRequest = { showPersistenceWarning = false },
+                title = { Text("Kayıt dosyası okunamadı") },
+                text = { Text(repo.persistenceWarning.orEmpty()) },
+                confirmButton = {
+                    TextButton(onClick = { showPersistenceWarning = false }) {
+                        Text("Anladım")
+                    }
+                }
+            )
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()

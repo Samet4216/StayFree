@@ -99,6 +99,7 @@ import com.freetime.app.veri.GorevTuru
 import com.freetime.app.veri.Nadirlik
 import com.freetime.app.veri.KullanimIstatistikYardimcisi
 import com.freetime.app.veri.KullaniciHedefleri
+import com.freetime.app.veri.VeriDeposu
 import com.freetime.app.arayuz.bilesenler.YesilAnahtar
 import com.freetime.app.arayuz.bilesenler.CamKart
 import com.freetime.app.arayuz.bilesenler.IkonRozeti
@@ -147,6 +148,10 @@ fun GorevlerEkrani(
 
     // Async off-main-thread UsageStats loading (zero lag!)
     var todayUsageMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var todayLaunchesMap by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var todayHourlyPoints by remember { mutableStateOf<List<com.freetime.app.veri.SaatlikKullanimNoktasi>>(emptyList()) }
+    var todayHourlyDataAvailable by remember { mutableStateOf(false) }
+    var todayReportLoaded by remember { mutableStateOf(false) }
     var pastAvgMap by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
     var pastAvgTotal by remember { mutableStateOf(0.0) }
     var todayUnlocks by remember { mutableIntStateOf(0) }
@@ -155,19 +160,24 @@ fun GorevlerEkrani(
         withContext(Dispatchers.IO) {
             val todayReport = KullanimIstatistikYardimcisi.getUsageReportForRange(context, today, today)
             val usageMap = todayReport.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
+            val launchesMap = todayReport.apps.associate { it.packageName to it.launchCount }
             val avgByPkg = KullanimIstatistikYardimcisi.getPast7DayAvgMinutesByPackage(context)
             val avgTot = KullanimIstatistikYardimcisi.getPast7DayAvgTotalMinutes(context)
             todayUsageMap = usageMap
+            todayLaunchesMap = launchesMap
+            todayHourlyPoints = todayReport.hourlyPoints
+            todayHourlyDataAvailable = todayReport.hourlyDataAvailable
             todayUnlocks = todayReport.unlockCount
             pastAvgMap = avgByPkg
             pastAvgTotal = avgTot
+            todayReportLoaded = true
         }
     }
 
     val todayTotalMin = remember(todayUsageMap) { todayUsageMap.values.sum() }
     val appLabelsByPkg = remember(installedApps) { installedApps.associate { it.packageName to it.appName } }
 
-    val summary = remember(state, todayUsageMap, pastAvgMap, pastAvgTotal, todayResisted, todayEmergencies, todayUnlocks, allPermissionsGranted, appLabelsByPkg) {
+    val summary = remember(state, todayUsageMap, todayLaunchesMap, todayHourlyPoints, todayHourlyDataAvailable, pastAvgMap, pastAvgTotal, todayResisted, todayEmergencies, todayUnlocks, allPermissionsGranted, appLabelsByPkg) {
         VerimlilikMotoru.evaluate(
             state = state,
             todayIso = todayIso,
@@ -179,8 +189,28 @@ fun GorevlerEkrani(
             todayUnlocks = todayUnlocks,
             allPermissionsGranted = allPermissionsGranted,
             past7DayAvgByPkg = pastAvgMap,
-            appLabelsByPkg = appLabelsByPkg
+            appLabelsByPkg = appLabelsByPkg,
+            todayHourlyPoints = todayHourlyPoints,
+            todayLaunchesByPkg = todayLaunchesMap,
+            todayHourlyDataAvailable = todayHourlyDataAvailable
         )
+    }
+
+    LaunchedEffect(todayIso, summary.isScoreRevealed, todayReportLoaded, allPermissionsGranted) {
+        if (summary.isScoreRevealed && todayReportLoaded && allPermissionsGranted) {
+            withContext(Dispatchers.IO) {
+                val repo = VeriDeposu.getInstance(context)
+                repo.finalizeDailyQuests(todayIso, todayUsageMap, todayTotalMin, todayLaunchesMap)
+                repo.saveDailyScoreSnapshotIfAbsent(
+                    todayIso,
+                    GunVerimlilikSonucu(
+                        points = summary.efficiencyScore,
+                        label = summary.efficiencyLabel,
+                        breakdown = summary.breakdown
+                    )
+                )
+            }
+        }
     }
 
     var showAddQuestDialog by remember { mutableStateOf(false) }
@@ -423,25 +453,72 @@ fun GorevlerEkrani(
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         MathScoreRow(
-                            label = "Yasaklı Uygulamalar & Dürtü Disiplini",
-                            score = summary.breakdown.blockedAppScore,
-                            max = 300
+                            label = "Ekran Özgürlüğü & Azaltma (ort. ${summary.breakdown.past7DayAvgMinutes} dk)",
+                            score = summary.breakdown.screenFreedomScore,
+                            max = VerimlilikMotoru.MAX_SCREEN_FREEDOM
                         )
                         MathScoreRow(
-                            label = "Ortalamadan Düşük Kullanım (ort. ${summary.breakdown.past7DayAvgMinutes} dk)",
-                            score = summary.breakdown.belowAverageScore,
-                            max = 300
+                            label = "Refleks & Mikro-Kontrol Disiplini",
+                            score = summary.breakdown.impulseControlScore,
+                            max = VerimlilikMotoru.MAX_IMPULSE_CONTROL
                         )
                         MathScoreRow(
-                            label = "Çok Bakılan Uygulamaları Azaltma",
-                            score = summary.breakdown.topAppsReductionScore,
-                            max = 300
+                            label = "Biyolojik Saat (Gece/Sabah Koruması)",
+                            score = summary.breakdown.circadianScore,
+                            max = VerimlilikMotoru.MAX_CIRCADIAN
                         )
                         MathScoreRow(
-                            label = "Tamamlanan Bireysel Görevler",
-                            score = summary.breakdown.questScore,
-                            max = 100
+                            label = "Alışkanlık Kırma & Göç Koruması",
+                            score = summary.breakdown.habitBreakScore,
+                            max = VerimlilikMotoru.MAX_HABIT_BREAK
                         )
+                        MathScoreRow(
+                            label = "Kural, Dürtü & Görev Disiplini",
+                            score = summary.breakdown.disciplineScore,
+                            max = VerimlilikMotoru.MAX_DISCIPLINE
+                        )
+                        if (summary.breakdown.modifiers.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            YumusakAyirici()
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "ÖDÜLLER & GİZLİ BAĞIMLILIK TESPİTLERİ",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.sp,
+                                color = MetinSoluk
+                            )
+                            summary.breakdown.modifiers.forEach { mod ->
+                                val isPositive = mod.pointsDelta >= 0
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = mod.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isPositive) OrmanVurgu else TehlikeYumusak
+                                        )
+                                        Text(
+                                            text = mod.detail,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.sp,
+                                            color = MetinIkincil
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (isPositive) "+${mod.pointsDelta}" else "${mod.pointsDelta}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isPositive) OrmanVurgu else TehlikeYumusak
+                                    )
+                                }
+                            }
+                        }
                         if (summary.breakdown.topWatchedApps.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             summary.breakdown.topWatchedApps.forEach { app ->
@@ -1490,10 +1567,11 @@ private fun VerimlilikTakvimiKarti(
     onSelectDate: (LocalDate) -> Unit
 ) {
     val context = LocalContext.current
+    val repo = remember(context) { VeriDeposu.getInstance(context) }
     var dayScores by remember(month) { mutableStateOf<Map<LocalDate, Int>>(emptyMap()) }
     var loading by remember(month) { mutableStateOf(true) }
 
-    LaunchedEffect(month, state.events.size, state.rules.size, pastAvgTotal) {
+    LaunchedEffect(month, state, pastAvgTotal) {
         loading = true
         val computed = withContext(Dispatchers.IO) {
             val map = mutableMapOf<LocalDate, Int>()
@@ -1501,6 +1579,12 @@ private fun VerimlilikTakvimiKarti(
             val lastDay = minOf(month.atEndOfMonth(), today)
             var d = month.atDay(1)
             while (!d.isAfter(lastDay)) {
+                val savedScore = state.dailyScoreSnapshots.firstOrNull { it.dateIso == d.toString() }
+                if (savedScore != null) {
+                    map[d] = savedScore.result.points
+                    d = d.plusDays(1)
+                    continue
+                }
                 val report = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
                 val dayUsageMin = report.apps.associate { it.packageName to (it.totalMillis / 60_000L).toInt() }
                 val totalMin = (report.totalMillis / 60_000L).toInt()
@@ -1520,9 +1604,20 @@ private fun VerimlilikTakvimiKarti(
                         appLabelsByPkg = appLabelsByPkg,
                         dayResistedCount = resisted,
                         dayEmergencyCount = emergencies,
-                        dayIncognitoBlocked = incog
+                        dayIncognitoBlocked = incog,
+                        completedQuestsRatio = VerimlilikMotoru.persistedQuestCompletionRatio(
+                            state.quests.filter { it.dateIso == d.toString() }
+                        ),
+                        dayUnlocks = report.unlockCount,
+                        dayHourlyPoints = report.hourlyPoints,
+                        dayLaunchesByPkg = report.apps.associate { it.packageName to it.launchCount },
+                        dayHourlyDataAvailable = report.hourlyDataAvailable
                     )
-                    map[d] = res.points
+                    map[d] = if (d == today && !isTodayRevealed) {
+                        res.points
+                    } else {
+                        repo.saveDailyScoreSnapshotIfAbsent(d.toString(), res).points
+                    }
                 }
                 d = d.plusDays(1)
             }
@@ -1634,14 +1729,14 @@ private fun VerimlilikTakvimiKarti(
                             val isFuture = date.isAfter(today)
                             val isToday = date == today
                             val score = dayScores[date]
-                            val showScore = score != null && (!isToday || isTodayRevealed)
-                            val tierColor = if (showScore && score != null) gunPuanRengi(score) else MetinSoluk
+                            val displayScore = if (!isToday || isTodayRevealed) score else null
+                            val tierColor = displayScore?.let(::gunPuanRengi) ?: MetinSoluk
                             val cellBg = when {
                                 isFuture -> YuzeyKarti
-                                showScore && score != null -> tierColor.copy(alpha = 0.20f)
+                                displayScore != null -> tierColor.copy(alpha = 0.20f)
                                 else -> YuzeyKartiYukseltilmis
                             }
-                            val scoreColor = if (showScore && score != null) tierColor else MetinSoluk
+                            val scoreColor = if (displayScore != null) tierColor else MetinSoluk
 
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1668,7 +1763,7 @@ private fun VerimlilikTakvimiKarti(
                                     text = when {
                                         isFuture -> ""
                                         isToday && !isTodayRevealed -> "21:00"
-                                        showScore -> "$score"
+                                        displayScore != null -> "$displayScore"
                                         else -> "—"
                                     },
                                     fontSize = 9.sp,
@@ -1688,10 +1783,10 @@ private fun VerimlilikTakvimiKarti(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TakvimLejant(color = SuperGunMavisi, label = "850+ Süper")
-            TakvimLejant(color = OrmanVurgu, label = "700+ İyi")
-            TakvimLejant(color = UyariKehribar, label = "450+ Orta")
-            TakvimLejant(color = TehlikeYumusak, label = "<450 Zorlu")
+            TakvimLejant(color = SuperGunMavisi, label = "750+ Süper")
+            TakvimLejant(color = OrmanVurgu, label = "500+ İyi")
+            TakvimLejant(color = UyariKehribar, label = "250+ Orta")
+            TakvimLejant(color = TehlikeYumusak, label = "<250 Zorlu")
         }
     }
 }
@@ -1699,9 +1794,9 @@ private fun VerimlilikTakvimiKarti(
 private val SuperGunMavisi = androidx.compose.ui.graphics.Color(0xFF38BDF8)
 
 private fun gunPuanRengi(score: Int): androidx.compose.ui.graphics.Color = when {
-    score >= 850 -> SuperGunMavisi
-    score >= 700 -> OrmanVurgu
-    score >= 450 -> UyariKehribar
+    score >= 750 -> SuperGunMavisi
+    score >= 500 -> OrmanVurgu
+    score >= 250 -> UyariKehribar
     else -> TehlikeYumusak
 }
 
@@ -1734,6 +1829,7 @@ private fun GunDetaySheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val repo = remember(context) { VeriDeposu.getInstance(context) }
     val isToday = date == today
     val canShowScore = !isToday || isTodayRevealed
 
@@ -1759,10 +1855,22 @@ private fun GunDetaySheet(
                 appLabelsByPkg = appLabelsByPkg,
                 dayResistedCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EXITED },
                 dayEmergencyCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED },
-                dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO }
+                dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO },
+                completedQuestsRatio = VerimlilikMotoru.persistedQuestCompletionRatio(
+                    state.quests.filter { it.dateIso == date.toString() }
+                ),
+                dayUnlocks = rep.unlockCount,
+                dayHourlyPoints = rep.hourlyPoints,
+                dayLaunchesByPkg = rep.apps.associate { it.packageName to it.launchCount },
+                dayHourlyDataAvailable = rep.hourlyDataAvailable
             )
             report = rep
-            dayScore = res
+            dayScore = state.dailyScoreSnapshots.firstOrNull { it.dateIso == date.toString() }
+                ?.result ?: if (!isToday || isTodayRevealed) {
+                    repo.saveDailyScoreSnapshotIfAbsent(date.toString(), res)
+                } else {
+                    res
+                }
         }
     }
 
@@ -1820,9 +1928,44 @@ private fun GunDetaySheet(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MetinAna
                             )
-                            MathScoreRow("Yasaklı Uygulamalar & Disiplin", sc.breakdown.blockedAppScore, 300)
-                            MathScoreRow("Ortalamadan Düşük Kullanım", sc.breakdown.belowAverageScore, 300)
-                            MathScoreRow("Çok Bakılanları Azaltma", sc.breakdown.topAppsReductionScore, 300)
+                            MathScoreRow("Ekran Özgürlüğü & Azaltma", sc.breakdown.screenFreedomScore, VerimlilikMotoru.MAX_SCREEN_FREEDOM)
+                            MathScoreRow("Refleks & Mikro-Kontrol", sc.breakdown.impulseControlScore, VerimlilikMotoru.MAX_IMPULSE_CONTROL)
+                            MathScoreRow("Biyolojik Saat (Gece/Sabah)", sc.breakdown.circadianScore, VerimlilikMotoru.MAX_CIRCADIAN)
+                            MathScoreRow("Alışkanlık Kırma", sc.breakdown.habitBreakScore, VerimlilikMotoru.MAX_HABIT_BREAK)
+                            MathScoreRow("Kural, Dürtü & Görev", sc.breakdown.disciplineScore, VerimlilikMotoru.MAX_DISCIPLINE)
+                            if (sc.breakdown.modifiers.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                YumusakAyirici()
+                                sc.breakdown.modifiers.forEach { mod ->
+                                    val pos = mod.pointsDelta >= 0
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = mod.title,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (pos) OrmanVurgu else TehlikeYumusak
+                                            )
+                                            Text(
+                                                text = mod.detail,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 10.sp,
+                                                color = MetinIkincil
+                                            )
+                                        }
+                                        Text(
+                                            text = if (pos) "+${mod.pointsDelta}" else "${mod.pointsDelta}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (pos) OrmanVurgu else TehlikeYumusak
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1983,16 +2126,23 @@ private fun OdakIsiHaritasiKarti(
     onSelectDate: (LocalDate) -> Unit
 ) {
     val context = LocalContext.current
+    val repo = remember(context) { VeriDeposu.getInstance(context) }
     val haptic = LocalHapticFeedback.current
     var heatmapScores by remember { mutableStateOf<Map<LocalDate, Int>>(emptyMap()) }
 
-    LaunchedEffect(today, state.events.size, state.rules.size, pastAvgTotal) {
+    LaunchedEffect(today, state, pastAvgTotal) {
         val scores = withContext(Dispatchers.IO) {
             val map = mutableMapOf<LocalDate, Int>()
             val zone = ZoneId.systemDefault()
             // Son 84 gunu tara
             var d = today.minusDays(83)
             while (!d.isAfter(today)) {
+                val savedScore = state.dailyScoreSnapshots.firstOrNull { it.dateIso == d.toString() }
+                if (savedScore != null) {
+                    map[d] = savedScore.result.points
+                    d = d.plusDays(1)
+                    continue
+                }
                 val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
                 val totalMin = (rep.totalMillis / 60_000L).toInt()
                 val dayEvents = state.events.filter {
@@ -2009,9 +2159,20 @@ private fun OdakIsiHaritasiKarti(
                         appLabelsByPkg = appLabelsByPkg,
                         dayResistedCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EXITED },
                         dayEmergencyCount = dayEvents.count { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED },
-                        dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO }
+                        dayIncognitoBlocked = dayEvents.count { it.targetType == KuralHedefTuru.INCOGNITO },
+                        completedQuestsRatio = VerimlilikMotoru.persistedQuestCompletionRatio(
+                            state.quests.filter { it.dateIso == d.toString() }
+                        ),
+                        dayUnlocks = rep.unlockCount,
+                        dayHourlyPoints = rep.hourlyPoints,
+                        dayLaunchesByPkg = rep.apps.associate { it.packageName to it.launchCount },
+                        dayHourlyDataAvailable = rep.hourlyDataAvailable
                     )
-                    map[d] = res.points
+                    map[d] = if (d == today && !isTodayRevealed) {
+                        res.points
+                    } else {
+                        repo.saveDailyScoreSnapshotIfAbsent(d.toString(), res).points
+                    }
                 }
                 d = d.plusDays(1)
             }
@@ -2045,11 +2206,11 @@ private fun OdakIsiHaritasiKarti(
                         val isFuture = date.isAfter(today)
                         val isToday = date == today
                         val score = heatmapScores[date]
-                        val showScore = score != null && (!isToday || isTodayRevealed)
+                        val displayScore = if (!isToday || isTodayRevealed) score else null
                         val color = when {
                             isFuture -> YuzeyKarti
-                            !showScore || score == null -> YuzeyKartiYukseltilmis
-                            else -> gunPuanRengi(score).copy(alpha = 0.85f)
+                            displayScore == null -> YuzeyKartiYukseltilmis
+                            else -> gunPuanRengi(displayScore).copy(alpha = 0.85f)
                         }
                         Box(
                             modifier = Modifier
@@ -2077,10 +2238,10 @@ private fun OdakIsiHaritasiKarti(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TakvimLejant(color = SuperGunMavisi, label = "850+ Süper")
-            TakvimLejant(color = OrmanVurgu, label = "700+ İyi")
-            TakvimLejant(color = UyariKehribar, label = "450+ Orta")
-            TakvimLejant(color = TehlikeYumusak, label = "<450 Zorlu")
+            TakvimLejant(color = SuperGunMavisi, label = "750+ Süper")
+            TakvimLejant(color = OrmanVurgu, label = "500+ İyi")
+            TakvimLejant(color = UyariKehribar, label = "250+ Orta")
+            TakvimLejant(color = TehlikeYumusak, label = "<250 Zorlu")
         }
     }
 }

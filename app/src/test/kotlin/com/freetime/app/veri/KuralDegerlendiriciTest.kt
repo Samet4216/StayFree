@@ -87,4 +87,101 @@ class KuralDegerlendiriciTest {
         assertTrue(KuralDegerlendirici.isWithinTimeRange(2 * 60, 23 * 60, 7 * 60))
         assertFalse(KuralDegerlendirici.isWithinTimeRange(12 * 60, 23 * 60, 7 * 60))
     }
+
+    @Test
+    fun shortKeywordsDoNotMatchEveryUrl() {
+        val shortKeywordRules = listOf("x", "com").map { keyword ->
+            EngelKurali(
+                targetType = KuralHedefTuru.KEYWORD,
+                targetValue = keyword,
+                displayName = keyword
+            )
+        }
+
+        shortKeywordRules.forEach { rule ->
+            val decision = KuralDegerlendirici.evaluate(
+                input = KuralDegerlendirici.ContextInput(
+                    packageName = "com.android.chrome",
+                    chromeUrl = "https://example.com/search?q=anything"
+                ),
+                state = UygulamaDurumu(rules = listOf(rule))
+            )
+            assertNull(decision)
+        }
+    }
+
+    @Test
+    fun websiteRulesMatchDomainsWithoutMatchingLookalikeHosts() {
+        val rule = EngelKurali(
+            targetType = KuralHedefTuru.WEBSITE,
+            targetValue = "example.com",
+            displayName = "Example"
+        )
+        val state = UygulamaDurumu(rules = listOf(rule))
+
+        val actualSite = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://news.example.com/article"
+            ),
+            state
+        )
+        val lookalike = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://notexample.com/"
+            ),
+            state
+        )
+
+        assertNotNull(actualSite)
+        assertNull(lookalike)
+    }
+
+    @Test
+    fun keywordRulesRequireMinimumLengthAndTokenBoundaries() {
+        val rule = EngelKurali(
+            targetType = KuralHedefTuru.KEYWORD,
+            targetValue = "feed",
+            displayName = "Feed"
+        )
+        val state = UygulamaDurumu(rules = listOf(rule))
+
+        val fullToken = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://example.com/search?q=feed"
+            ),
+            state
+        )
+        val embeddedToken = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://example.com/search?q=feedreader"
+            ),
+            state
+        )
+
+        assertNotNull(fullToken)
+        assertNull(embeddedToken)
+    }
+
+    @Test
+    fun topLevelSuffixIsNotAcceptedAsAWebsiteRule() {
+        val rule = EngelKurali(
+            targetType = KuralHedefTuru.WEBSITE,
+            targetValue = "com",
+            displayName = "com"
+        )
+
+        val decision = KuralDegerlendirici.evaluate(
+            KuralDegerlendirici.ContextInput(
+                packageName = "com.android.chrome",
+                chromeUrl = "https://example.com"
+            ),
+            UygulamaDurumu(rules = listOf(rule))
+        )
+
+        assertNull(decision)
+    }
 }

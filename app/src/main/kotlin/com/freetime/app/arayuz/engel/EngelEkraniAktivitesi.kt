@@ -58,9 +58,9 @@ import com.freetime.app.veri.EngelAksiyonu
 import com.freetime.app.veri.EngelKarari
 import com.freetime.app.veri.EngelOlayi
 import com.freetime.app.veri.VeriDeposu
+import com.freetime.app.servis.ErisilebilirlikServisi
 import com.freetime.app.veri.KuralHedefTuru
 import com.freetime.app.veri.UygulamaTemasi
-import com.freetime.app.servis.ErisilebilirlikServisi
 import com.freetime.app.servis.GizliSekmeBildirimDinleyici
 import com.freetime.app.arayuz.bilesenler.CamKart
 import com.freetime.app.arayuz.bilesenler.HapEtiket
@@ -78,6 +78,13 @@ import com.freetime.app.arayuz.tema.MetinIkincil
 import kotlinx.coroutines.delay
 
 class EngelEkraniAktivitesi : ComponentActivity() {
+    private var currentTargetKey: String? = null
+    private var eventTargetType: KuralHedefTuru? = null
+    private var eventTargetValue: String = ""
+    private var eventDisplayName: String = ""
+    private var isPreviewActivity: Boolean = false
+    private var exitEventRecorded: Boolean = false
+    private var emergencyUnlocking: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,6 +104,11 @@ class EngelEkraniAktivitesi : ComponentActivity() {
         val allowEmergency = intent.getBooleanExtra(EXTRA_ALLOW_EMERGENCY, true)
         val todayAttempts = intent.getIntExtra(EXTRA_TODAY_ATTEMPTS, 1)
         val isPreview = intent.getBooleanExtra(EXTRA_IS_PREVIEW, false)
+        currentTargetKey = targetKey
+        eventTargetType = targetType
+        eventTargetValue = targetValue
+        eventDisplayName = displayName
+        isPreviewActivity = isPreview
 
         val repo = VeriDeposu.getInstance(this)
         val settings = repo.currentState.settings
@@ -118,6 +130,7 @@ class EngelEkraniAktivitesi : ComponentActivity() {
                         actionTaken = EngelAksiyonu.EXITED
                     )
                 )
+                exitEventRecorded = true
 
                 if (targetType == KuralHedefTuru.INCOGNITO) {
                     // Layer 1: Trigger Chrome's official close-all-incognito PendingIntent if available
@@ -180,6 +193,7 @@ class EngelEkraniAktivitesi : ComponentActivity() {
                         onExitClick = { exitToHome() },
                         onEmergencyConfirm = { durationMin, reason ->
                             if (!isPreview) {
+                                emergencyUnlocking = true
                                 repo.grantTemporaryUnlock(
                                     targetKey = targetKey,
                                     targetType = targetType,
@@ -195,6 +209,28 @@ class EngelEkraniAktivitesi : ComponentActivity() {
                     TemaArkaPlanDekoru()
                 }
             }
+
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isPreviewActivity && !exitEventRecorded && !emergencyUnlocking) {
+            val targetType = eventTargetType
+            if (targetType != null) {
+                VeriDeposu.getInstance(this).recordBlockEvent(
+                    EngelOlayi(
+                        targetType = targetType,
+                        targetValue = eventTargetValue,
+                        displayName = eventDisplayName,
+                        actionTaken = EngelAksiyonu.EXITED
+                    )
+                )
+                exitEventRecorded = true
+            }
+        }
+        if (ErisilebilirlikServisi.activeBlockTargetKey == currentTargetKey) {
+            ErisilebilirlikServisi.activeBlockTargetKey = null
         }
     }
 
@@ -222,7 +258,15 @@ class EngelEkraniAktivitesi : ComponentActivity() {
                 putExtra(EXTRA_TODAY_ATTEMPTS, decision.todayAttempts)
                 putExtra(EXTRA_IS_PREVIEW, isPreview)
             }
-            context.startActivity(intent)
+            if (!isPreview) ErisilebilirlikServisi.activeBlockTargetKey = decision.targetKey
+            try {
+                context.startActivity(intent)
+            } catch (error: Exception) {
+                if (ErisilebilirlikServisi.activeBlockTargetKey == decision.targetKey) {
+                    ErisilebilirlikServisi.activeBlockTargetKey = null
+                }
+                throw error
+            }
         }
     }
 }

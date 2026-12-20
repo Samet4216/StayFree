@@ -2,6 +2,8 @@ package com.freetime.app.veri
 
 import java.time.Instant
 import java.time.ZoneId
+import java.net.URI
+import java.util.Locale
 
 object KuralDegerlendirici {
 
@@ -59,13 +61,16 @@ object KuralDegerlendirici {
         }
 
         // 2. Chrome Website & Keyword rules
-        val url = input.chromeUrl?.trim()?.lowercase().orEmpty()
+        val url = input.chromeUrl?.trim()?.lowercase(Locale.ROOT).orEmpty()
         if (url.isNotEmpty()) {
             val matchingWebRule = state.rules
                 .filter { it.enabled && (it.targetType == KuralHedefTuru.WEBSITE || it.targetType == KuralHedefTuru.KEYWORD) }
                 .firstOrNull { rule ->
-                    val needle = rule.targetValue.trim().lowercase()
-                    needle.isNotEmpty() && url.contains(needle)
+                    when (rule.targetType) {
+                        KuralHedefTuru.WEBSITE -> matchesWebsite(url, rule.targetValue)
+                        KuralHedefTuru.KEYWORD -> matchesKeyword(url, rule.targetValue)
+                        else -> false
+                    }
                 }
 
             if (matchingWebRule != null) {
@@ -278,6 +283,29 @@ object KuralDegerlendirici {
                 "Saat aralığı engeli (${formatMinute(rule.scheduleStartMinute)} - ${formatMinute(rule.scheduleEndMinute)})"
             } else null
         }
+    }
+
+    private fun matchesWebsite(url: String, targetValue: String): Boolean {
+        fun hostOf(value: String): String? {
+            val normalized = value.trim().lowercase(Locale.ROOT)
+            if (normalized.isEmpty()) return null
+            val uri = runCatching {
+                URI(if (normalized.contains("://")) normalized else "https://$normalized")
+            }.getOrNull()
+            return uri?.host?.lowercase(Locale.ROOT)?.removePrefix("www.")
+        }
+
+        val host = hostOf(url) ?: return false
+        val targetHost = hostOf(targetValue) ?: return false
+        if (targetHost.length < 4 || !targetHost.contains('.')) return false
+        return host == targetHost || host.endsWith(".$targetHost")
+    }
+
+    private fun matchesKeyword(url: String, targetValue: String): Boolean {
+        val keyword = targetValue.trim().lowercase(Locale.ROOT)
+        if (keyword.length < 4) return false
+        val boundedKeyword = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(keyword)}(?![\\p{L}\\p{N}])")
+        return boundedKeyword.containsMatchIn(url)
     }
 
     fun isWithinTimeRange(currentMinute: Int, startMinute: Int, endMinute: Int): Boolean {
