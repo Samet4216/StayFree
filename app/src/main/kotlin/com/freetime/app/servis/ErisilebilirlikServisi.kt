@@ -224,7 +224,7 @@ class ErisilebilirlikServisi : AccessibilityService() {
             val remaining = unlock.expiresAtMillis - now
             val warnKey = "${unlock.targetKey}_${unlock.expiresAtMillis}"
             if (remaining in 1..60_000L && warnedEmergencySoonKeys.add(warnKey)) {
-                val targetName = unlock.targetKey.substringAfter(':').substringAfterLast('.')
+                val targetName = unlock.targetKey.substringAfter(':')
                 BildirimYardimcisi.notifyEmergencyExpiringSoon(this, targetName)
             }
         }

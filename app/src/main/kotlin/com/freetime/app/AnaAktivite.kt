@@ -539,7 +539,7 @@ private fun TamEkranMenuIcerigi(
                 }
             }
 
-            // Featured Analiz & Trendler Bento Card in Hamburger Menu
+            // Featured analysis card in Hamburger Menu
             CamKart(
                 highlighted = showAnalysisSelected,
                 cornerRadius = 20.dp,
@@ -555,7 +555,7 @@ private fun TamEkranMenuIcerigi(
                 ) {
                     IkonRozeti(icon = Icons.Outlined.Insights, tint = OrmanVurgu, background = OrmanKapsayici, size = 40.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Analiz & Trendler", style = MaterialTheme.typography.titleMedium, color = MetinAna)
+                        Text("Analiz", style = MaterialTheme.typography.titleMedium, color = MetinAna)
                         Text(
                             text = "Dürtü ısı haritası, bahaneler, haftalık/aylık trend ve seri",
                             style = MaterialTheme.typography.bodyMedium,

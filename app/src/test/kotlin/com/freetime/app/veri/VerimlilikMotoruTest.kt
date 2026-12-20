@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class VerimlilikMotoruTest {
 
@@ -108,6 +109,29 @@ class VerimlilikMotoruTest {
     }
 
     @Test
+    fun rollingSevenDayAverageBecomesTheDailyScreenGoal() {
+        val goals = KullaniciHedefleri(
+            isConfigured = true,
+            dailyScreenGoalMinutes = 120
+        )
+        assertEquals(420, VerimlilikMotoru.resolveDailyScreenGoalMinutes(goals, 420.0))
+        assertEquals(120, VerimlilikMotoru.resolveDailyScreenGoalMinutes(goals, 0.0))
+
+        val result = VerimlilikMotoru.evaluateDayScore(
+            state = UygulamaDurumu(userGoals = goals),
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 360),
+            dayTotalMinutes = 360,
+            past7DayAvgTotalMinutes = 420.0,
+            past7DayAvgByPkg = emptyMap(),
+            dayResistedCount = 0,
+            dayEmergencyCount = 0,
+            dayIncognitoBlocked = 0
+        )
+        assertEquals(420, result.breakdown.dailyGoalMinutes)
+        assertTrue(result.breakdown.screenFreedomScore > 135)
+    }
+
+    @Test
     fun customQuestRequiresEveningAnswerAndHandlesYesOrNo() {
         val pendingQuest = GunlukGorev(
             dateIso = "2026-12-19",
@@ -127,6 +151,7 @@ class VerimlilikMotoruTest {
             currentHour = 21
         )
         assertEquals(GorevDurumu.IN_PROGRESS, pending.evaluatedTodayQuests.first().status)
+        assertEquals(0, pending.evaluatedTodayQuests.first().penaltyXp)
 
         val done = VerimlilikMotoru.evaluate(
             state = UygulamaDurumu(quests = listOf(pendingQuest.copy(manualAnswer = true, manualCompleted = true))),
@@ -217,6 +242,36 @@ class VerimlilikMotoruTest {
     }
 
     @Test
+    fun failedQuestDeductsTwentyPercentOfItsPotentialXp() {
+        val quest = GunlukGorev(
+            dateIso = "2026-12-20",
+            type = GorevTuru.NO_OPEN,
+            title = "Uygulamayı açma",
+            packageName = "com.example.app",
+            baseXp = 70,
+            difficultyMultiplier = 2.0,
+            outcomeCompleted = false
+        )
+        val result = VerimlilikMotoru.evaluate(
+            state = UygulamaDurumu(quests = listOf(quest)),
+            todayIso = "2026-12-20",
+            todayUsageMinutesByPkg = emptyMap(),
+            todayTotalMinutes = 0,
+            past7DayAvgTotalMinutes = 30.0,
+            todayResistedCount = 0,
+            todayEmergencyCount = 0,
+            currentHour = 21
+        )
+
+        assertEquals(GorevDurumu.FAILED, result.evaluatedTodayQuests.single().status)
+        assertEquals(0, result.evaluatedTodayQuests.single().earnedXp)
+        assertEquals(28, result.evaluatedTodayQuests.single().penaltyXp)
+        val beforePenalty = ((result.efficiencyScore * 0.1).roundToInt() *
+            result.breakdown.goalMultiplier).roundToInt()
+        assertEquals(beforePenalty - 28, result.todayEarnedXp)
+    }
+
+    @Test
     fun finalizedAutomaticQuestDoesNotChangeAfterReveal() {
         val quest = GunlukGorev(
             dateIso = "2026-12-20",
@@ -279,7 +334,36 @@ class VerimlilikMotoruTest {
     }
 
     @Test
-    fun lowHistoryUsageDoesNotTriggerMigrationPenalty() {
+    fun circadianScoreSubtractsPostMidnightMinutesFromTwoHundred() {
+        val hours = (0..23).map { hour ->
+            val minutes = when (hour) {
+                0 -> 10f
+                1 -> 15f
+                5 -> 3f
+                23 -> 45f
+                else -> 0f
+            }
+            SaatlikKullanimNoktasi(hour, minutes)
+        }
+        val result = VerimlilikMotoru.evaluateDayScore(
+            state = UygulamaDurumu(),
+            dayUsageMinutesByPkg = mapOf("com.example.app" to 73),
+            dayTotalMinutes = 73,
+            past7DayAvgTotalMinutes = 420.0,
+            past7DayAvgByPkg = emptyMap(),
+            dayResistedCount = 0,
+            dayEmergencyCount = 0,
+            dayIncognitoBlocked = 0,
+            dayHourlyPoints = hours,
+            dayHourlyDataAvailable = true
+        )
+
+        assertEquals(172, result.breakdown.circadianScore)
+        assertFalse(result.breakdown.modifiers.any { it.title == "Gece Kaydırma Tuzağı" })
+    }
+
+    @Test
+    fun lowHistoryUsageDoesNotTriggerUsageShiftReport() {
         val result = VerimlilikMotoru.evaluateDayScore(
             state = UygulamaDurumu(),
             dayUsageMinutesByPkg = mapOf("com.example.bank" to 25),
@@ -291,11 +375,11 @@ class VerimlilikMotoruTest {
             dayIncognitoBlocked = 0
         )
 
-        assertFalse(result.breakdown.modifiers.any { it.title == "Bağımlılık Göçü Uyarısı" })
+        assertFalse(result.breakdown.modifiers.any { it.title == "Kullanım Kayması Raporu" })
     }
 
     @Test
-    fun migrationPenaltyRequiresAFeedAppToReplaceAFormerHighUseApp() {
+    fun usageShiftIsReportedWithoutPenaltyWhenAFeedAppReplacesAFormerHighUseApp() {
         val result = VerimlilikMotoru.evaluateDayScore(
             state = UygulamaDurumu(),
             dayUsageMinutesByPkg = mapOf(
@@ -313,6 +397,10 @@ class VerimlilikMotoruTest {
             dayIncognitoBlocked = 0
         )
 
-        assertTrue(result.breakdown.modifiers.any { it.title == "Bağımlılık Göçü Uyarısı" })
+        val report = result.breakdown.modifiers.single { it.title == "Kullanım Kayması Raporu" }
+        assertEquals(0, report.pointsDelta)
+        assertTrue(report.detail.contains("50 dk azaldı"))
+        assertTrue(report.detail.contains("55 dk arttı"))
+        assertEquals(75, result.breakdown.habitBreakScore)
     }
 }

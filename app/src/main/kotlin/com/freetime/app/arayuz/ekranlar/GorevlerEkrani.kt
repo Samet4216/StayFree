@@ -74,6 +74,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,6 +111,7 @@ import com.freetime.app.arayuz.bilesenler.BolumBasligi
 import com.freetime.app.arayuz.bilesenler.ParcaliSecici
 import com.freetime.app.arayuz.bilesenler.YumusakAyirici
 import com.freetime.app.arayuz.tema.TehlikeYumusak
+import com.freetime.app.arayuz.tema.TehlikeKapsayici
 import com.freetime.app.arayuz.tema.OrmanVurgu
 import com.freetime.app.arayuz.tema.OrmanCerceve
 import com.freetime.app.arayuz.tema.OrmanKapsayici
@@ -489,7 +491,8 @@ fun GorevlerEkrani(
                                 color = MetinSoluk
                             )
                             summary.breakdown.modifiers.forEach { mod ->
-                                val isPositive = mod.pointsDelta >= 0
+                                val isPositive = mod.pointsDelta > 0
+                                val isNeutral = mod.pointsDelta == 0
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -500,7 +503,11 @@ fun GorevlerEkrani(
                                             text = mod.title,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isPositive) OrmanVurgu else TehlikeYumusak
+                                            color = when {
+                                                isPositive -> OrmanVurgu
+                                                isNeutral -> MetinIkincil
+                                                else -> TehlikeYumusak
+                                            }
                                         )
                                         Text(
                                             text = mod.detail,
@@ -511,10 +518,18 @@ fun GorevlerEkrani(
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (isPositive) "+${mod.pointsDelta}" else "${mod.pointsDelta}",
+                                        text = when {
+                                            isNeutral -> "Rapor"
+                                            isPositive -> "+${mod.pointsDelta}"
+                                            else -> "${mod.pointsDelta}"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isPositive) OrmanVurgu else TehlikeYumusak
+                                        color = when {
+                                            isPositive -> OrmanVurgu
+                                            isNeutral -> MetinIkincil
+                                            else -> TehlikeYumusak
+                                        }
                                     )
                                 }
                             }
@@ -978,7 +993,7 @@ private fun GoalSetupBottomSheet(
             if (appTargets.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     appTargets.forEach { (pkg, limit) ->
-                        val name = installedApps.find { it.packageName == pkg }?.appName ?: pkg.substringAfterLast('.')
+                        val name = installedApps.find { it.packageName == pkg }?.appName ?: pkg
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1119,7 +1134,16 @@ private fun QuestRow(
                         }
                     }
                 }
-                Text(statusSub, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+                Text(
+                    text = if (item.status == GorevDurumu.FAILED) {
+                        "$statusSub • -${item.penaltyXp} XP ceza"
+                    } else {
+                        statusSub
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 12.sp,
+                    color = if (item.status == GorevDurumu.FAILED) TehlikeYumusak else MetinIkincil
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RarityTag(rarity = item.rarity)
@@ -1139,14 +1163,22 @@ private fun QuestRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(OrmanKapsayici)
+                            .background(if (item.status == GorevDurumu.FAILED) TehlikeKapsayici else OrmanKapsayici)
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "+${item.potentialXp} XP",
+                            text = when (item.status) {
+                                GorevDurumu.COMPLETED -> "+${item.potentialXp} XP"
+                                GorevDurumu.IN_PROGRESS -> "${item.potentialXp} XP"
+                                GorevDurumu.FAILED -> "-${item.penaltyXp} XP"
+                            },
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isOk) OrmanVurgu else MetinSoluk
+                            color = when (item.status) {
+                                GorevDurumu.COMPLETED -> OrmanVurgu
+                                GorevDurumu.IN_PROGRESS -> MetinSoluk
+                                GorevDurumu.FAILED -> TehlikeYumusak
+                            }
                         )
                     }
                 }
@@ -1733,7 +1765,7 @@ private fun VerimlilikTakvimiKarti(
                             val tierColor = displayScore?.let(::gunPuanRengi) ?: MetinSoluk
                             val cellBg = when {
                                 isFuture -> YuzeyKarti
-                                displayScore != null -> tierColor.copy(alpha = 0.20f)
+                                displayScore != null -> tierColor.copy(alpha = 0.28f)
                                 else -> YuzeyKartiYukseltilmis
                             }
                             val scoreColor = if (displayScore != null) tierColor else MetinSoluk
@@ -1746,10 +1778,15 @@ private fun VerimlilikTakvimiKarti(
                                     .aspectRatio(0.92f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(cellBg)
-                                    .then(
-                                        if (isToday) Modifier.border(1.dp, OrmanVurgu, RoundedCornerShape(10.dp))
-                                        else Modifier.border(0.5.dp, InceCerceve, RoundedCornerShape(10.dp))
-                                    )
+                                    .then(when {
+                                        isToday -> Modifier.border(1.2.dp, OrmanVurgu, RoundedCornerShape(10.dp))
+                                        displayScore != null -> Modifier.border(
+                                            0.75.dp,
+                                            tierColor.copy(alpha = 0.65f),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        else -> Modifier.border(0.5.dp, InceCerceve, RoundedCornerShape(10.dp))
+                                    })
                                     .clickable(enabled = !isFuture) { onSelectDate(date) }
                                     .padding(vertical = 3.dp)
                             ) {
@@ -1783,21 +1820,24 @@ private fun VerimlilikTakvimiKarti(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TakvimLejant(color = SuperGunMavisi, label = "750+ Süper")
-            TakvimLejant(color = OrmanVurgu, label = "500+ İyi")
-            TakvimLejant(color = UyariKehribar, label = "250+ Orta")
-            TakvimLejant(color = TehlikeYumusak, label = "<250 Zorlu")
+            TakvimLejant(color = TakvimMavi, label = "750+ Süper")
+            TakvimLejant(color = TakvimYesil, label = "500+ İyi")
+            TakvimLejant(color = TakvimSari, label = "250+ Orta")
+            TakvimLejant(color = TakvimKirmizi, label = "<250 Zorlu")
         }
     }
 }
 
-private val SuperGunMavisi = androidx.compose.ui.graphics.Color(0xFF38BDF8)
+private val TakvimMavi = androidx.compose.ui.graphics.Color(0xFF2F81F7)
+private val TakvimYesil = androidx.compose.ui.graphics.Color(0xFF3FB950)
+private val TakvimSari = androidx.compose.ui.graphics.Color(0xFFD29922)
+private val TakvimKirmizi = androidx.compose.ui.graphics.Color(0xFFF85149)
 
 private fun gunPuanRengi(score: Int): androidx.compose.ui.graphics.Color = when {
-    score >= 750 -> SuperGunMavisi
-    score >= 500 -> OrmanVurgu
-    score >= 250 -> UyariKehribar
-    else -> TehlikeYumusak
+    score >= 750 -> TakvimMavi
+    score >= 500 -> TakvimYesil
+    score >= 250 -> TakvimSari
+    else -> TakvimKirmizi
 }
 
 @Composable
@@ -1937,7 +1977,8 @@ private fun GunDetaySheet(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 YumusakAyirici()
                                 sc.breakdown.modifiers.forEach { mod ->
-                                    val pos = mod.pointsDelta >= 0
+                                    val pos = mod.pointsDelta > 0
+                                    val neutral = mod.pointsDelta == 0
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1948,7 +1989,11 @@ private fun GunDetaySheet(
                                                 text = mod.title,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = if (pos) OrmanVurgu else TehlikeYumusak
+                                                color = when {
+                                                    pos -> OrmanVurgu
+                                                    neutral -> MetinIkincil
+                                                    else -> TehlikeYumusak
+                                                }
                                             )
                                             Text(
                                                 text = mod.detail,
@@ -1958,10 +2003,18 @@ private fun GunDetaySheet(
                                             )
                                         }
                                         Text(
-                                            text = if (pos) "+${mod.pointsDelta}" else "${mod.pointsDelta}",
+                                            text = when {
+                                                neutral -> "Rapor"
+                                                pos -> "+${mod.pointsDelta}"
+                                                else -> "${mod.pointsDelta}"
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (pos) OrmanVurgu else TehlikeYumusak
+                                            color = when {
+                                                pos -> OrmanVurgu
+                                                neutral -> MetinIkincil
+                                                else -> TehlikeYumusak
+                                            }
                                         )
                                     }
                                 }
@@ -1990,7 +2043,9 @@ private fun GunDetaySheet(
                         val hTotal = hourApps.sumOf { it.totalMillis }.coerceAtLeast(1L)
                         CamKart(cornerRadius = 16.dp, contentPadding = 0.dp, modifier = Modifier.fillMaxWidth()) {
                             hourApps.forEachIndexed { idx, app ->
-                                TakvimUygulamaSatiri(app = app, totalMs = hTotal)
+                                key(app.packageName) {
+                                    TakvimUygulamaSatiri(app = app, totalMs = hTotal)
+                                }
                                 if (idx < hourApps.lastIndex) {
                                     YumusakAyirici(modifier = Modifier.padding(horizontal = 14.dp))
                                 }
@@ -2006,7 +2061,9 @@ private fun GunDetaySheet(
                     val totalSafe = rep.totalMillis.coerceAtLeast(1L)
                     CamKart(cornerRadius = 16.dp, contentPadding = 0.dp, modifier = Modifier.fillMaxWidth()) {
                         rep.apps.forEachIndexed { idx, app ->
-                            TakvimUygulamaSatiri(app = app, totalMs = totalSafe)
+                            key(app.packageName) {
+                                TakvimUygulamaSatiri(app = app, totalMs = totalSafe)
+                            }
                             if (idx < rep.apps.lastIndex) {
                                 YumusakAyirici(modifier = Modifier.padding(horizontal = 14.dp))
                             }
@@ -2238,10 +2295,10 @@ private fun OdakIsiHaritasiKarti(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TakvimLejant(color = SuperGunMavisi, label = "750+ Süper")
-            TakvimLejant(color = OrmanVurgu, label = "500+ İyi")
-            TakvimLejant(color = UyariKehribar, label = "250+ Orta")
-            TakvimLejant(color = TehlikeYumusak, label = "<250 Zorlu")
+            TakvimLejant(color = TakvimMavi, label = "750+ Süper")
+            TakvimLejant(color = TakvimYesil, label = "500+ İyi")
+            TakvimLejant(color = TakvimSari, label = "250+ Orta")
+            TakvimLejant(color = TakvimKirmizi, label = "<250 Zorlu")
         }
     }
 }

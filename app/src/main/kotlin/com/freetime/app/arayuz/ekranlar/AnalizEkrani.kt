@@ -2,6 +2,7 @@ package com.freetime.app.arayuz.ekranlar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +23,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.LocalFireDepartment
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,61 +31,51 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.freetime.app.arayuz.bilesenler.BolumBasligi
 import com.freetime.app.arayuz.bilesenler.CamKart
 import com.freetime.app.arayuz.bilesenler.IkonRozeti
 import com.freetime.app.arayuz.bilesenler.YumusakAyirici
-import com.freetime.app.arayuz.tema.CubukDusuk
-import com.freetime.app.arayuz.tema.CubukKritik
-import com.freetime.app.arayuz.tema.CubukOrta
 import com.freetime.app.arayuz.tema.CubukYuksek
-import com.freetime.app.arayuz.tema.InceCerceve
 import com.freetime.app.arayuz.tema.MetinAna
 import com.freetime.app.arayuz.tema.MetinIkincil
 import com.freetime.app.arayuz.tema.MetinSoluk
-import com.freetime.app.arayuz.tema.OrmanCerceve
 import com.freetime.app.arayuz.tema.OrmanKapsayici
 import com.freetime.app.arayuz.tema.OrmanVurgu
 import com.freetime.app.arayuz.tema.TehlikeKapsayici
 import com.freetime.app.arayuz.tema.TehlikeYumusak
-import com.freetime.app.arayuz.tema.UyariKapsayici
-import com.freetime.app.arayuz.tema.UyariKehribar
 import com.freetime.app.arayuz.tema.YuzeyKarti
 import com.freetime.app.arayuz.tema.YuzeyKartiYukseltilmis
-import com.freetime.app.veri.EngelAksiyonu
+import com.freetime.app.veri.AralikKullanimRaporu
 import com.freetime.app.veri.KullanimIstatistikYardimcisi
+import com.freetime.app.veri.SaatlikKullanimNoktasi
+import com.freetime.app.veri.UygulamaKullanimIstatistigi
 import com.freetime.app.veri.UygulamaDurumu
+import com.freetime.app.veri.VerimlilikMotoru
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlin.math.roundToInt
 
 private data class GunlukTrendVerisi(
     val date: LocalDate,
     val totalMinutes: Int,
+    val dailyGoalMinutes: Int,
     val metGoal: Boolean
-)
-
-private data class BahaneOzeti(
-    val reason: String,
-    val count: Int,
-    val totalMinutes: Int,
-    val topApp: String
 )
 
 private data class AnalizVeriPaketi(
@@ -96,7 +85,8 @@ private data class AnalizVeriPaketi(
     val weeklyChangePercent: Int?,
     val fourWeekAvgMin: List<Int>,
     val currentStreak: Int,
-    val longestStreak: Int
+    val longestStreak: Int,
+    val weeklyUsage: AralikKullanimRaporu
 )
 
 @Composable
@@ -106,23 +96,33 @@ fun AnalizEkrani(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val dailyGoalMin = state.userGoals.dailyScreenGoalMinutes.coerceAtLeast(15)
+    val configuredGoalMin = state.userGoals.dailyScreenGoalMinutes.coerceAtLeast(20)
 
     var trendData by remember { mutableStateOf<AnalizVeriPaketi?>(null) }
+    var selectedHour by remember { mutableStateOf<Int?>(null) }
 
-    LaunchedEffect(refreshTick, dailyGoalMin) {
+    LaunchedEffect(refreshTick, configuredGoalMin) {
         trendData = withContext(Dispatchers.IO) {
             val today = LocalDate.now()
-            val days = (29 downTo 0).map { offset ->
+            val rawDays = (36 downTo 0).map { offset ->
                 val d = today.minusDays(offset.toLong())
                 val rep = KullanimIstatistikYardimcisi.getUsageReportForRange(context, d, d)
                 val mins = (rep.totalMillis / 60_000L).toInt()
-                GunlukTrendVerisi(
-                    date = d,
-                    totalMinutes = mins,
-                    metGoal = mins in 1..dailyGoalMin
-                )
+                d to mins
             }
+            val days = rawDays.drop(7).mapIndexed { index, (date, mins) ->
+                val previousWeekAvg = rawDays.subList(index, index + 7).sumOf { it.second } / 7.0
+                val goalMinutes = VerimlilikMotoru.resolveDailyScreenGoalMinutes(
+                    state.userGoals,
+                    previousWeekAvg
+                )
+                GunlukTrendVerisi(date, mins, goalMinutes, mins in 1..goalMinutes)
+            }
+            val weeklyUsage = KullanimIstatistikYardimcisi.getUsageReportForRange(
+                context,
+                today.minusDays(7),
+                today.minusDays(1)
+            )
 
             // Honest streak (NO streak freeze): count backwards from yesterday, include today if under goal
             var currentStreak = 0
@@ -130,7 +130,9 @@ fun AnalizEkrani(
             for (i in yesterdayIdx downTo 0) {
                 if (days[i].metGoal) currentStreak++ else break
             }
-            if (days.last().totalMinutes <= dailyGoalMin && (days.last().totalMinutes > 0 || currentStreak > 0)) {
+            if (days.last().totalMinutes <= days.last().dailyGoalMinutes &&
+                (days.last().totalMinutes > 0 || currentStreak > 0)
+            ) {
                 currentStreak++
             }
 
@@ -165,58 +167,13 @@ fun AnalizEkrani(
                 weeklyChangePercent = changePct,
                 fourWeekAvgMin = weeks,
                 currentStreak = currentStreak,
-                longestStreak = longest
+                longestStreak = longest,
+                weeklyUsage = weeklyUsage
             )
         }
     }
 
-    // Impulse heatmap (24 hours) & Emergency excuses analysis from recorded events
-    val zone = remember { ZoneId.systemDefault() }
-    val hourlyCounts = remember(state.events) {
-        IntArray(24).apply {
-            state.events.forEach { ev ->
-                val hr = Instant.ofEpochMilli(ev.timestampMillis).atZone(zone).hour
-                this[hr]++
-            }
-        }
-    }
-    val maxHourCount = remember(hourlyCounts) { hourlyCounts.maxOrNull()?.coerceAtLeast(1) ?: 1 }
-    val peakHour = remember(hourlyCounts) {
-        var bestH = -1
-        var bestC = 0
-        for (h in 0..23) {
-            if (hourlyCounts[h] > bestC) {
-                bestC = hourlyCounts[h]
-                bestH = h
-            }
-        }
-        bestH to bestC
-    }
-
-    val totalEvents = state.totalBlockEventCount ?: state.events.size
-    val totalResisted = state.totalResistedCount
-        ?: remember(state.events) { state.events.count { it.actionTaken == EngelAksiyonu.EXITED } }
-    val resistRate = if (totalEvents > 0) ((totalResisted * 100.0) / totalEvents).roundToInt() else 100
-
-    val excuseSummaries = remember(state.events) {
-        val emergencies = state.events.filter { it.actionTaken == EngelAksiyonu.EMERGENCY_UNLOCKED }
-        emergencies
-            .groupBy { ev ->
-                ev.emergencyReason.trim().lowercase().ifBlank { "sebep yazılmadı" }
-            }
-            .map { (_, list) ->
-                val displayReason = list.first().emergencyReason.trim().ifBlank { "Sebep yazılmadı" }
-                val topApp = list.groupingBy { it.displayName }.eachCount().maxByOrNull { it.value }?.key ?: ""
-                BahaneOzeti(
-                    reason = displayReason,
-                    count = list.size,
-                    totalMinutes = list.sumOf { it.emergencyDurationMinutes },
-                    topApp = topApp
-                )
-            }
-            .sortedByDescending { it.count }
-            .take(8)
-    }
+    val currentGoalMin = trendData?.last30Days?.lastOrNull()?.dailyGoalMinutes ?: configuredGoalMin
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -244,8 +201,8 @@ fun AnalizEkrani(
                     )
                 }
                 Column {
-                    Text("Analiz & Trendler", style = MaterialTheme.typography.headlineSmall, color = MetinAna)
-                    Text("Dürtü haritası, bahaneler ve gerçek seri", style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
+                    Text("Analiz", style = MaterialTheme.typography.headlineSmall, color = MetinAna)
+                    Text("Haftalık kullanım, yoğun saatler ve trendler", style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
                 }
             }
         }
@@ -284,7 +241,7 @@ fun AnalizEkrani(
                                     color = MetinAna
                                 )
                                 Text(
-                                    text = "Hedef: günde max ${formatMinShort(dailyGoalMin)} • Seri dondurma yok",
+                                    text = "Hedef: son 7 gün ortalamasının altı • Seri dondurma yok",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontSize = 12.sp,
                                     color = MetinIkincil
@@ -311,7 +268,7 @@ fun AnalizEkrani(
                         last14.forEach { d ->
                             val dotColor = when {
                                 d.totalMinutes == 0 -> YuzeyKartiYukseltilmis
-                                d.totalMinutes <= dailyGoalMin -> OrmanVurgu
+                                d.metGoal -> OrmanVurgu
                                 else -> TehlikeYumusak.copy(alpha = 0.75f)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -392,7 +349,7 @@ fun AnalizEkrani(
                     // 4-Week Monthly Daily Average Trend
                     Text("Aylık Trend (Son 4 Hafta Günlük Ortalama)", fontSize = 12.sp, color = MetinIkincil)
                     Spacer(modifier = Modifier.height(10.dp))
-                    val maxWeekAvg = (data.fourWeekAvgMin.maxOrNull() ?: 60).coerceAtLeast(dailyGoalMin).coerceAtLeast(30)
+                    val maxWeekAvg = (data.fourWeekAvgMin.maxOrNull() ?: 60).coerceAtLeast(currentGoalMin).coerceAtLeast(30)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -403,7 +360,7 @@ fun AnalizEkrani(
                         val labels = listOf("3 Hf Önce", "2 Hf Önce", "Geçen Hf", "Bu Hafta")
                         data.fourWeekAvgMin.forEachIndexed { idx, avgMin ->
                             val frac = (avgMin.toFloat() / maxWeekAvg.toFloat()).coerceIn(0.08f, 1f)
-                            val barColor = if (avgMin <= dailyGoalMin) OrmanVurgu else CubukYuksek
+                            val barColor = if (avgMin <= currentGoalMin) OrmanVurgu else CubukYuksek
                             Column(
                                 modifier = Modifier.weight(1f),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -437,157 +394,163 @@ fun AnalizEkrani(
             }
         }
 
-        // 3) DÜRTÜ ISI HARİTASI (En çok hangi saatte kırılıyorsun?)
+        // Weekly usage comes from UsageStats, not blocked-attempt events.
         item {
-            BolumBasligi("DÜRTÜ ISI HARİTASI (24 SAAT)", modifier = Modifier.padding(start = 4.dp))
+            BolumBasligi("HAFTALIK KULLANIM ANALİZİ", modifier = Modifier.padding(start = 4.dp))
         }
         item {
             CamKart(cornerRadius = 20.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
+                val data = trendData
+                if (data == null) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        IkonRozeti(icon = Icons.Outlined.Schedule, tint = OrmanVurgu, background = OrmanKapsayici, size = 38.dp)
-                        Column {
-                            Text("En Çok Hangi Saatte Kırılıyorsun?", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
-                            val peakText = if (peakHour.first >= 0 && peakHour.second > 0) {
-                                val h = peakHour.first
-                                "En zayıf saat: %02d:00 - %02d:00 (%d deneme)".format(h, (h + 1) % 24, peakHour.second)
-                            } else {
-                                "Henüz engel denemesi kaydı yok"
-                            }
-                            Text(peakText, style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = OrmanVurgu)
-                        }
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("DİRENME", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MetinSoluk)
-                        Text("%$resistRate", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = OrmanVurgu)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // 4 rows x 6 hours = 24-hour heatmap grid
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (row in 0 until 4) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            for (col in 0 until 6) {
-                                val hour = row * 6 + col
-                                val count = hourlyCounts[hour]
-                                val intensity = count.toFloat() / maxHourCount.toFloat()
-                                val cellBg = when {
-                                    count == 0 -> YuzeyKartiYukseltilmis
-                                    intensity >= 0.75f -> CubukKritik.copy(alpha = 0.85f)
-                                    intensity >= 0.45f -> CubukYuksek.copy(alpha = 0.78f)
-                                    intensity >= 0.20f -> CubukOrta.copy(alpha = 0.72f)
-                                    else -> CubukDusuk.copy(alpha = 0.45f)
-                                }
-                                val textCol = if (count > 0 && intensity >= 0.45f) Color.White else MetinAna
-
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(cellBg)
-                                        .border(0.6.dp, InceCerceve, RoundedCornerShape(10.dp))
-                                        .padding(vertical = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "%02d".format(hour),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = textCol
-                                    )
-                                    Text(
-                                        text = if (count > 0) "$count" else "·",
-                                        fontSize = 10.sp,
-                                        color = if (count > 0) textCol.copy(alpha = 0.9f) else MetinSoluk
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4) ACİL DURUM BAHANELERİ ÖZETİ
-        item {
-            BolumBasligi("EN SIK ACİL DURUM BAHANELERİN", modifier = Modifier.padding(start = 4.dp))
-        }
-        item {
-            CamKart(cornerRadius = 20.dp, contentPadding = 16.dp, modifier = Modifier.fillMaxWidth()) {
-                if (excuseSummaries.isEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    ) {
-                        IkonRozeti(icon = Icons.Outlined.Psychology, tint = OrmanVurgu, background = OrmanKapsayici, size = 38.dp)
-                        Column {
-                            Text("Hiç acil durum kilidi açmadın", style = MaterialTheme.typography.titleMedium, fontSize = 15.sp, color = MetinAna)
-                            Text("Kilidi açtığında yazdığın bahaneler burada gruplanır.", style = MaterialTheme.typography.bodyMedium, fontSize = 12.sp, color = MetinIkincil)
-                        }
+                        CircularProgressIndicator(color = OrmanVurgu, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                     }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        excuseSummaries.forEachIndexed { idx, item ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "\"${item.reason}\"",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MetinAna,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val sub = buildString {
-                                        if (item.topApp.isNotBlank()) append("En çok: ${item.topApp} • ")
-                                        append("Toplam ${item.totalMinutes} dk izin")
+                    val weekly = data.weeklyUsage
+                    val weeklyMinutes = (weekly.totalMillis / 60_000L).toInt()
+                    Text(
+                        text = "Son 7 tamamlanmış gün • Toplam ${formatMinShort(weeklyMinutes)} • Günlük ort. ${formatMinShort(weeklyMinutes / 7)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MetinIkincil
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "Saatlere göre günlük ortalama kullanım",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MetinAna
+                    )
+                    if (!weekly.hourlyDataAvailable || weekly.hourlyPoints.none { it.minutes > 0f }) {
+                        Text(
+                            text = "Bu hafta için güvenilir saatlik kayıt yok; eksik veriden grafik üretilmedi.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp,
+                            color = MetinIkincil,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    } else {
+                        SaatlikKullanimGrafigi(
+                            points = weekly.hourlyPoints,
+                            selectedHour = selectedHour,
+                            onSelectHour = { hour -> selectedHour = if (selectedHour == hour) null else hour }
+                        )
+
+                        selectedHour?.let { hour ->
+                            val appsAtHour = weekly.appsByHour[hour].orEmpty().take(3)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "%02d:00 saatinde günlük ortalama".format(hour),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MetinAna
+                            )
+                            if (appsAtHour.isEmpty()) {
+                                Text("Bu saat için uygulama dağılımı yok.", fontSize = 12.sp, color = MetinIkincil)
+                            } else {
+                                appsAtHour.forEach { app ->
+                                    key(app.packageName) {
+                                        HaftalikUygulamaSatiri(app)
                                     }
-                                    Text(sub, fontSize = 12.sp, color = MetinIkincil)
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(UyariKapsayici)
-                                        .border(0.6.dp, OrmanCerceve, RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = "${item.count}x",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = UyariKehribar,
-                                        textAlign = TextAlign.Center
-                                    )
                                 }
                             }
-                            if (idx < excuseSummaries.lastIndex) {
-                                YumusakAyirici()
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    YumusakAyirici()
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "En çok zaman ayırdığın uygulamalar",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MetinAna
+                    )
+                    val topApps = weekly.apps.take(5)
+                    if (topApps.isEmpty()) {
+                        Text(
+                            text = "Bu 7 günlük aralıkta uygulama kullanım kaydı yok.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = 12.sp,
+                            color = MetinIkincil,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            topApps.forEachIndexed { index, app ->
+                                key(app.packageName) {
+                                    HaftalikUygulamaSatiri(app)
+                                }
+                                if (index < topApps.lastIndex) YumusakAyirici()
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HaftalikUygulamaSatiri(app: UygulamaKullanimIstatistigi) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(
+        initialValue = KullanimIstatistikYardimcisi.getCachedIcon(app.packageName),
+        key1 = app.packageName
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                KullanimIstatistikYardimcisi.loadAppIconImageBitmap(context, app.packageName, 76)
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (icon != null) {
+            Image(
+                bitmap = icon!!,
+                contentDescription = app.appName,
+                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
+            )
+        } else {
+            Box(
+                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(YuzeyKartiYukseltilmis),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(app.appName.take(1).uppercase(), color = OrmanVurgu, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = app.appName,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MetinAna,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = app.packageName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MetinSoluk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = KullanimIstatistikYardimcisi.formatDuration(app.totalMillis),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MetinIkincil
+        )
     }
 }
 

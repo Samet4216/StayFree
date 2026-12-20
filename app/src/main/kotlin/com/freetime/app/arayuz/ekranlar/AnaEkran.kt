@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -72,6 +73,7 @@ import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +98,7 @@ import com.freetime.app.veri.KuralDegerlendirici
 import com.freetime.app.veri.KuralModu
 import com.freetime.app.veri.KuralHedefTuru
 import com.freetime.app.veri.KullanimIstatistikYardimcisi
+import com.freetime.app.veri.VerimlilikMotoru
 import com.freetime.app.servis.IzinYardimcisi
 import com.freetime.app.servis.IzinDurumu
 import com.freetime.app.arayuz.bilesenler.YesilAnahtar
@@ -200,6 +203,7 @@ fun AnaEkran(
         )
     }
     var isLoadingReport by remember { mutableStateOf(true) }
+    var past7DayAvgTotalMinutes by remember { mutableStateOf(0.0) }
 
     LaunchedEffect(startDate, endDate, refreshTick) {
         isLoadingReport = true
@@ -209,6 +213,12 @@ fun AnaEkran(
         }
         report = loaded
         isLoadingReport = false
+    }
+
+    LaunchedEffect(today, refreshTick) {
+        past7DayAvgTotalMinutes = withContext(Dispatchers.IO) {
+            KullanimIstatistikYardimcisi.getPast7DayAvgTotalMinutes(context)
+        }
     }
 
     val trackedWebsites = remember(state.websiteUsage, startDate, endDate) {
@@ -373,7 +383,11 @@ fun AnaEkran(
                 )
 
                 if (selection is DateRangeSelection.SingleDay && (selection as DateRangeSelection.SingleDay).date == today) {
-                    val goalMinutes = state.userGoals.dailyScreenGoalMinutes.coerceAtLeast(15)
+                    val goalMinutes = VerimlilikMotoru.resolveDailyScreenGoalMinutes(
+                        state.userGoals,
+                        past7DayAvgTotalMinutes
+                    )
+                    val usesWeeklyBaseline = past7DayAvgTotalMinutes >= 20.0
                     val usedMinutes = (report.totalMillis / 60_000f)
                     val goalFraction = (usedMinutes / goalMinutes.toFloat()).coerceIn(0f, 1f)
                     val goalPct = ((usedMinutes / goalMinutes.toFloat()) * 100f).roundToInt()
@@ -385,7 +399,8 @@ fun AnaEkran(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Günlük hedef (${KullanimIstatistikYardimcisi.formatDuration(goalMinutes * 60_000L)})",
+                            text = "${if (usesWeeklyBaseline) "7 günlük ort. hedef" else "Günlük hedef"} " +
+                                "(${KullanimIstatistikYardimcisi.formatDuration(goalMinutes * 60_000L)})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MetinSoluk
                         )
@@ -549,13 +564,15 @@ fun AnaEkran(
                             val activeRule = state.rules.find {
                                 it.enabled && it.targetType == KuralHedefTuru.APP && it.targetValue == app.packageName
                             }
-                            AppUsageRow(
-                                app = app,
-                                fraction = frac,
-                                percent = pct,
-                                activeRule = activeRule,
-                                onClick = { selectedAppForSheet = app }
-                            )
+                            key(app.packageName) {
+                                AppUsageRow(
+                                    app = app,
+                                    fraction = frac,
+                                    percent = pct,
+                                    activeRule = activeRule,
+                                    onClick = { selectedAppForSheet = app }
+                                )
+                            }
                             if (idx < hourApps.lastIndex) {
                                 YumusakAyirici(modifier = Modifier.padding(horizontal = 16.dp))
                             }
@@ -1059,7 +1076,7 @@ fun SaatlikKullanimGrafigi(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Saatlik Dağılım",
                     style = MaterialTheme.typography.titleSmall,
@@ -1069,27 +1086,52 @@ fun SaatlikKullanimGrafigi(
                 Text(
                     text = "Detay için çubuğa dokun veya kaydır",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MetinSoluk
+                    color = MetinSoluk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            val badgeText = when {
-                selectedPoint != null ->
-                    "%02d:00  •  %d dk".format(selectedPoint.hour, selectedPoint.minutes.roundToInt())
-                peak != null && peak.minutes >= 1f ->
-                    "Zirve %02d:00 • %d dk".format(peak.hour, peak.minutes.roundToInt())
-                else -> "Henüz veri yok"
+            Spacer(modifier = Modifier.width(8.dp))
+            val badgeLabel: String
+            val badgeValue: String
+            when {
+                selectedPoint != null -> {
+                    badgeLabel = "SAAT"
+                    badgeValue = "%02d:00 • %d dk".format(selectedPoint.hour, selectedPoint.minutes.roundToInt())
+                }
+                peak != null && peak.minutes >= 1f -> {
+                    badgeLabel = "ZİRVE"
+                    badgeValue = "%02d:00 • %d dk".format(peak.hour, peak.minutes.roundToInt())
+                }
+                else -> {
+                    badgeLabel = "VERİ"
+                    badgeValue = "Henüz yok"
+                }
             }
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(ZumrutKapsayici)
-                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                    .background(Brush.horizontalGradient(listOf(ZumrutKapsayici, YuzeyKartiYukseltilmis)))
+                    .border(1.dp, InceCerceve.copy(alpha = 0.75f), RoundedCornerShape(50))
+                    .widthIn(max = 158.dp)
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = badgeLabel,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Zumrut
+                    color = MetinSoluk
+                )
+                Text(
+                    text = badgeValue,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Zumrut,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

@@ -294,7 +294,7 @@ object KullanimIstatistikYardimcisi {
                 val ai = pm.getApplicationInfo(pkg, 0)
                 pm.getApplicationLabel(ai).toString()
             } catch (_: Exception) {
-                pkg.substringAfterLast('.')
+                pkg
             }
         }
 
