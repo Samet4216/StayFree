@@ -66,4 +66,12 @@ class KullanimIstatistikYardimcisiTest {
         assertEquals(119_000L, result.totalMillis)
         assertTrue(result.hourlyDataReliable)
     }
+
+    @Test
+    fun statsWithoutAnyMatchingEventsCannotClaimHourlyDataIsReliable() {
+        val result = reconcileUsageDuration(eventMillis = 0L, statsMillis = 60_000L)
+
+        assertEquals(60_000L, result.totalMillis)
+        assertFalse(result.hourlyDataReliable)
+    }
 }

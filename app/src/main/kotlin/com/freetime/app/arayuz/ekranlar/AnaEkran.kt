@@ -443,17 +443,33 @@ fun AnaEkran(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MetinIkincil
                             )
-                            !report.hourlyDataAvailable -> Text(
-                                text = "Saatlik grafik için yeterli olay kaydı yok. Toplam süre uygulama kullanım istatistiklerinden alındı; eksik saatler tahmin edilmedi.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MetinIkincil
-                            )
                             report.hourlyPoints.none { it.minutes > 0f } -> Text(
-                                text = "Bu aralıkta saatlik kullanım kaydı yok.",
+                                text = if (report.totalMillis > 0L) {
+                                    "Toplam ${KullanimIstatistikYardimcisi.formatDuration(report.totalMillis)} kullanım kaydı var, ancak saatlere dağıtacak olay verisi yok."
+                                } else {
+                                    "Bu aralıkta kullanım kaydı yok."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MetinIkincil
                             )
                             else -> {
+                                if (!report.hourlyDataAvailable) {
+                                    val eventTotal = KullanimIstatistikYardimcisi.formatDuration(report.eventTotalMillis)
+                                    val statsTotal = report.usageStatsTotalMillis?.let {
+                                        KullanimIstatistikYardimcisi.formatDuration(it)
+                                    }
+                                    Text(
+                                        text = buildString {
+                                            append("Grafik gerçek olay kayıtlarını gösterir; bazı saatler eksik olabilir.")
+                                            if (statsTotal != null) {
+                                                append(" Android toplamı: $statsTotal • olay kayıtları: $eventTotal.")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MetinIkincil,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
+                                }
                                 if (startDate != endDate) {
                                     Text(
                                         text = "Saatlik çubuklar seçilen aralığın günlük ortalamasıdır.",
@@ -542,7 +558,7 @@ fun AnaEkran(
         }
 
         // Per-Hour App Breakdown (shown cleanly when user taps a dot on the Hourly Graph)
-        val activeHour = if (showHourlyGraph && report.hourlyDataAvailable) selectedHour else null
+        val activeHour = if (showHourlyGraph && report.hourlyPoints.any { it.minutes > 0f }) selectedHour else null
         if (activeHour != null) {
             val hourApps = report.appsByHour[activeHour].orEmpty()
             val nextHour = (activeHour + 1) % 24

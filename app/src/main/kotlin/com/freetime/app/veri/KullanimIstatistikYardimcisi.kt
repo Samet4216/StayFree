@@ -19,6 +19,8 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
+private const val USAGE_RECONCILIATION_MIN_TOLERANCE_MS = 5 * 60_000L
+
 internal data class ForegroundUsageInterval(
     val packageName: String,
     val startMillis: Long,
@@ -48,7 +50,8 @@ internal fun reconcileUsageDuration(
     statsMillis: Long
 ): UsageDurationReconciliation {
     val discrepancyMillis = abs(statsMillis - eventMillis)
-    return if (discrepancyMillis <= 60_000L) {
+    val toleranceMillis = maxOf(USAGE_RECONCILIATION_MIN_TOLERANCE_MS, statsMillis / 20L)
+    return if (eventMillis > 0L && discrepancyMillis <= toleranceMillis) {
         UsageDurationReconciliation(eventMillis, hourlyDataReliable = true)
     } else {
         UsageDurationReconciliation(statsMillis, hourlyDataReliable = false)
@@ -222,6 +225,8 @@ object KullanimIstatistikYardimcisi {
         val hourlyAppMs = Array(24) { mutableMapOf<String, Long>() }
         var unlocks = 0
         var hourlyDataAvailable = false
+        var eventTotalMillis = 0L
+        var usageStatsTotalMillis: Long? = null
 
         try {
             val events = usm.queryEvents(startMs, endMs)
@@ -281,6 +286,7 @@ object KullanimIstatistikYardimcisi {
             foregroundTracker.closeOpenIntervals(endMs).forEach { interval ->
                 addInterval(interval)
             }
+            eventTotalMillis = usageByPkg.values.sum()
 
             val statsByPkg = mutableMapOf<String, Long>()
             val stats = try {
@@ -298,6 +304,9 @@ object KullanimIstatistikYardimcisi {
                             (statsByPkg[stat.packageName] ?: 0L) + stat.totalTimeInForeground
                     }
                 }
+            }
+            if (stats != null) {
+                usageStatsTotalMillis = statsByPkg.values.sum()
             }
 
             for ((pkg, statsMillis) in statsByPkg) {
@@ -366,7 +375,9 @@ object KullanimIstatistikYardimcisi {
             hourlyPoints = hourlyPoints,
             appsByHour = appsByHour,
             unlockCount = unlocks,
-            hourlyDataAvailable = hourlyDataAvailable
+            hourlyDataAvailable = hourlyDataAvailable,
+            eventTotalMillis = eventTotalMillis,
+            usageStatsTotalMillis = usageStatsTotalMillis
         )
     }
 

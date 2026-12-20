@@ -289,7 +289,9 @@ data class AralikKullanimRaporu(
     val hourlyPoints: List<SaatlikKullanimNoktasi>,
     val appsByHour: Map<Int, List<UygulamaKullanimIstatistigi>> = emptyMap(),
     val unlockCount: Int,
-    val hourlyDataAvailable: Boolean = false
+    val hourlyDataAvailable: Boolean = false,
+    val eventTotalMillis: Long = 0L,
+    val usageStatsTotalMillis: Long? = null
 )
 
 data class EngelKarari(

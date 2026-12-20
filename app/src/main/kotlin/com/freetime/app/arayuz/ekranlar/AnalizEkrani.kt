@@ -424,15 +424,34 @@ fun AnalizEkrani(
                         fontWeight = FontWeight.SemiBold,
                         color = MetinAna
                     )
-                    if (!weekly.hourlyDataAvailable || weekly.hourlyPoints.none { it.minutes > 0f }) {
+                    if (weekly.hourlyPoints.none { it.minutes > 0f }) {
                         Text(
-                            text = "Bu hafta için güvenilir saatlik kayıt yok; eksik veriden grafik üretilmedi.",
+                            text = "Bu hafta için saatlik olay kaydı yok; tahmini grafik üretilmedi.",
                             style = MaterialTheme.typography.bodyMedium,
                             fontSize = 12.sp,
                             color = MetinIkincil,
                             modifier = Modifier.padding(top = 8.dp)
                         )
                     } else {
+                        if (!weekly.hourlyDataAvailable) {
+                            val statsTotal = weekly.usageStatsTotalMillis?.let {
+                                KullanimIstatistikYardimcisi.formatDuration(it)
+                            }
+                            Text(
+                                text = buildString {
+                                    append("Grafik kaydedilmiş gerçek olayları gösterir; bazı saatler eksik olabilir.")
+                                    if (statsTotal != null) {
+                                        append(
+                                            " Android toplamı: $statsTotal • olay kayıtları: " +
+                                                KullanimIstatistikYardimcisi.formatDuration(weekly.eventTotalMillis) + "."
+                                        )
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MetinIkincil,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
                         SaatlikKullanimGrafigi(
                             points = weekly.hourlyPoints,
                             selectedHour = selectedHour,
